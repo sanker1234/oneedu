@@ -7,42 +7,46 @@ A comprehensive MERN stack application that provides career guidance, job matchi
 ### Core Features
 - **Career Recommendations** - Get personalized career suggestions based on your skills and interests
 - **Job Matching Algorithm** - Find jobs that match your profile with intelligent scoring
-- **Resume Analyzer** - Resume analysis with detailed feedback
+- **Resume Builder** - Create and manage a structured resume
 - **Skill Gap Analyzer** - Compare your skills with job requirements
 - **Career Analytics Dashboard** - Track your progress with interactive charts
-- **Smart Notifications** - Real-time alerts and updates
+- **Smart Notifications** - In-app alerts and updates
 - **Modern UI** - Beautiful animations and glassmorphism design
 
 ### Technical Features
-- **Service-Oriented Architecture** - Clean separation of business logic
-- **Input Validation** - Zod schema validation for all API inputs
-- **Real-time Features** - WebSocket-based notifications
+- **Layered REST API** - Express controllers, routes and shared utility modules
+- **Input Validation** - `express-validator` schemas on authentication, user and admin write routes
+- **Role-based Access** - JWT authentication with admin-only catalogue endpoints
+- **Notification Centre** - In-app notification feed backed by MongoDB
 - **Responsive Design** - Mobile-first approach with dark mode
 - **Modern Animations** - Framer Motion for smooth interactions
 
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **React 18** - Modern React with hooks
-- **Vite** - Fast build tool and dev server
-- **Tailwind CSS** - Utility-first CSS framework
+- **React 19** - Modern React with hooks
+- **Vite 7** - Fast build tool and dev server
+- **Tailwind CSS 4** - Utility-first CSS framework
 - **Framer Motion** - Animation library
 - **Recharts** - Data visualization
 - **Axios** - HTTP client
-- **React Router** - Client-side routing
+- **React Router 7** - Client-side routing
 
 ### Backend
 - **Node.js** - JavaScript runtime
-- **Express.js** - Web framework
+- **Express 5** - Web framework
 - **MongoDB** - NoSQL database
-- **Mongoose** - ODM for MongoDB
+- **Mongoose 9** - ODM for MongoDB
 - **JWT** - Authentication
-- **Zod** - Schema validation
+- **bcryptjs** - Password hashing
+- **express-validator** - Request validation
+- **express-rate-limit** - Authentication rate limiting
 
 ## 📋 Prerequisites
 
-- Node.js (v16 or higher)
-- MongoDB (local or cloud instance)
+- Node.js 20.19 or newer (required by Vite 7)
+- npm 10 or newer
+- MongoDB (local instance or MongoDB Atlas)
 
 ## 🚀 Quick Start
 
@@ -51,30 +55,35 @@ A comprehensive MERN stack application that provides career guidance, job matchi
 ```bash
 # Install backend dependencies
 cd backend
-npm install
+npm ci
 
 # Install frontend dependencies
 cd ../frontend
-npm install
+npm ci
 ```
 
 ### 2. Environment Setup
 
-#### Backend Configuration
-```bash
-cd backend
-cp .env.example .env
-```
+Environment files are intentionally not committed. Create them locally.
 
-Edit `.env` file:
+#### Backend Configuration
+Create `backend/.env` with values that match your machine:
 ```env
 NODE_ENV=development
-MONGODB_URI=mongodb://localhost:27017/oneedu
-JWT_SECRET=your_super_secret_jwt_key_here
-# OPENAI_API_KEY=your_openai_api_key_here  # Optional - remove if not using AI features
-PORT=5000
-FRONTEND_URL=http://localhost:5175
+PORT=4000
+MONGODB_URI=mongodb://127.0.0.1:27017/oneedu
+JWT_SECRET=replace_with_a_long_random_secret
+JWT_EXPIRE=24h
+FRONTEND_URL=http://localhost:5173
 ```
+The API listens on the `PORT` defined in `backend/.env` (the project's included configuration uses `4000`).
+
+#### Frontend Configuration
+Create `frontend/.env` so the client calls the correct API:
+```env
+VITE_API_URL=http://127.0.0.1:4000/api
+```
+Keep `VITE_API_URL` aligned with the backend `PORT`. If the variable is missing, the client falls back to `http://127.0.0.1:4000/api`.
 
 ### 3. Start MongoDB
 
@@ -86,6 +95,7 @@ mongod
 
 ### 4. Seed Database (Optional)
 
+Only run this against an empty **development** database:
 ```bash
 cd backend
 NODE_ENV=development npm run seed -- --confirm-seed
@@ -98,15 +108,15 @@ The catalog seeder only runs in development, requires the explicit confirmation 
 #### Terminal 1 - Backend
 ```bash
 cd backend
-npm start
-# Server will run on http://localhost:5000
+npm run dev
+# API runs on the PORT from backend/.env (4000 in the included configuration)
 ```
 
 #### Terminal 2 - Frontend
 ```bash
 cd frontend
 npm run dev
-# App will run on http://localhost:5175
+# Vite prints the actual URL, typically http://localhost:5173
 ```
 
 ## 📁 Project Structure
@@ -115,22 +125,26 @@ npm run dev
 oneedu/
 ├── backend/
 │   ├── controllers/     # Route handlers
-│   ├── models/         # MongoDB schemas
-│   ├── routes/         # API routes
-│   ├── services/       # Business logic
-│   ├── middleware/     # Custom middleware
-│   ├── utils/          # Helper functions
-│   ├── seeder.js       # Database seeder
-│   └── index.js        # Server entry point
+│   ├── models/          # Mongoose schemas
+│   ├── routes/          # API routes
+│   ├── services/        # Matching, notification and user logic
+│   ├── middleware/      # Auth, validation and error handling
+│   ├── utils/           # Shared helpers and data contracts
+│   ├── test/            # node:test suites
+│   ├── seeder.js        # Guarded development catalog seeder
+│   ├── provisionAdmin.js# Guarded admin provisioning
+│   └── index.js         # Server entry point
 ├── frontend/
 │   ├── src/
-│   │   ├── components/ # Reusable components
-│   │   ├── pages/      # Page components
-│   │   ├── context/    # React context
-│   │   ├── api/        # API configuration
-│   │   └── assets/     # Static assets
-│   ├── public/         # Public assets
-│   └── index.html      # HTML template
+│   │   ├── components/  # Reusable components
+│   │   ├── pages/       # Page components
+│   │   ├── context/     # React context
+│   │   ├── api/         # API configuration
+│   │   └── assets/      # Static assets
+│   ├── public/          # Public assets
+│   └── index.html       # HTML template
+├── ADMIN_GUIDE.md
+├── DEPLOYMENT_GUIDE.md
 └── README.md
 ```
 
@@ -139,24 +153,39 @@ oneedu/
 ### Authentication
 - `POST /api/auth/register` - User registration
 - `POST /api/auth/login` - User login
-- `GET /api/auth/profile` - Get user profile
+- `GET /api/auth/me` - Get the current user (protected)
 
-#### User Management
+### User Management
 - `GET /api/user/streams` - Get learning streams
-- `GET /api/user/analytics` - Get career analytics
-- `PUT /api/user/profile` - Update user profile
+- `GET /api/user/analytics` - Get career analytics (protected)
+- `PUT /api/user/profile` - Update user profile (protected)
+- `GET /api/user/role-details/:roleId` - Get role skills, courses and jobs (protected)
+- `GET|POST /api/user/resume` - Read or save a resume (protected)
+
+### Admin Catalogue (protected, admin role required)
+- `GET|POST /api/admin/streams` and `PUT|DELETE /api/admin/streams/:id`
+- `GET|POST /api/admin/substreams` and `PUT|DELETE /api/admin/substreams/:id`
+- `GET|POST /api/admin/roles` and `PUT|DELETE /api/admin/roles/:id`
+- `GET|POST /api/admin/courses` and `PUT|DELETE /api/admin/courses/:id`
+- `GET|POST /api/admin/certifications` and `PUT|DELETE /api/admin/certifications/:id`
+- `GET|POST /api/admin/jobs` and `PUT|DELETE /api/admin/jobs/:id`
+- `GET /api/admin/catalog-audit-logs` - Catalogue change history
+
+`DELETE` on catalogue routes deactivates the record (soft delete); it does not remove stored data.
 
 ## 🎨 Key Components
 
 ### Frontend Components
 - `AnimatedCard` - Modern card with animations
 - `PageTransition` - Smooth page transitions
-- `NotificationCenter` - Real-time notifications
-- `CareerAnalytics` - Interactive dashboard
+- `NotificationCenter` - In-app notification feed
+- `CatalogueManagement` - Admin catalogue editor for all catalogue entities
+- `AdminDashboard` - Admin users, feedback and login-log panels
 
 ### Backend Services
-- `UserService` - User management logic
+- `UserService` - Registration and credential checks
 - `NotificationService` - Notification handling
+- `JobMatchingService` - Skill-based job match scoring
 
 ## 🚀 Deployment
 
@@ -165,19 +194,21 @@ oneedu/
 # Frontend build
 cd frontend
 npm run build
-
-# Backend build (if needed)
-cd ../backend
-npm run build
 ```
+
+The backend has no build step; run it with `npm start`.
 
 ### Environment Variables for Production
 ```env
 NODE_ENV=production
+PORT=4000
 MONGODB_URI=your_production_mongodb_uri
 JWT_SECRET=your_secure_jwt_secret
-OPENAI_API_KEY=your_openai_api_key
+FRONTEND_URL=https://your-frontend-domain
 ```
+Set `VITE_API_URL` in `frontend/.env.production` to the deployed API URL before building the frontend.
+
+Admin accounts must be provisioned separately; see `ADMIN_GUIDE.md`.
 
 ## 🤝 Contributing
 
@@ -193,20 +224,4 @@ This project is licensed under the MIT License.
 
 ## 👥 Team
 
-Built as a university project expo submission with modern web technologies and AI integration.
-
----
-
-
-4. **Access the application**:
-   - Open [http://localhost:5173](http://localhost:5173) in your browser.
-
-### Default Credentials
-- **User**: Register a new account or use seeded data if available.
-
-## Project Structure
-- `/backend`: API server, models, controllers, and routes.
-- `/frontend`: React client with Tailwind CSS and context-based state management.
-
-# One-EDU-smart carrer  
-
+Built as a university project expo submission with modern web technologies.

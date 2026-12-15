@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
 import API from '../api/axios';
 import { BookOpen, Briefcase, Check, Edit, Layers3, Loader2, Plus, Search, ShieldCheck, Trash2, Users } from 'lucide-react';
+import {
+  dateInput,
+  emptyForm,
+  idOf,
+  makePayload,
+  newLinkDraft,
+  skillSpecsToText,
+  toCsv,
+  toForm
+} from './catalogueFormModel';
 
 const sections = [
   { id: 'streams', label: 'Branches', icon: Layers3 },
@@ -29,128 +39,6 @@ const singularLabels = {
   courses: 'course',
   certifications: 'certification',
   jobs: 'job'
-};
-
-const emptyForm = section => {
-  const base = { isActive: true };
-  if (section === 'streams') return { ...base, name: '', description: '' };
-  if (section === 'substreams') return { ...base, name: '', description: '', stream: '', skills: [] };
-  if (section === 'roles') return { ...base, title: '', description: '', subDomain: '', requiredSkills: [], preferredSkills: [], careerInfo: { summary: '' } };
-  if (section === 'courses') return {
-    ...base, title: '', description: '', skill: '', skillsCovered: [], provider: '', type: 'Free', amount: '',
-    currency: '', duration: '', level: 'Beginner', link: '', stream: '', subDomain: '', role: '',
-    resourceLinks: [], certificateLinks: [], videoLinks: [], externalMetadata: { providerId: '', providerUrl: '', source: '' }, lastVerifiedAt: ''
-  };
-  if (section === 'certifications') return {
-    ...base, name: '', issuer: '', examName: '', examCode: '', examUrl: '', officialUrl: '', amount: '', currency: '',
-    difficulty: '', subDomain: '', roles: [], verificationStatus: 'unverified', lastVerifiedAt: ''
-  };
-  if (section === 'jobs') return {
-    ...base, company: '', title: '', role: '', requirements: [], preferredSkills: [], salaryRange: '', currency: '',
-    location: '', link: '', description: '', expiresAt: '', source: '', externalId: '', lastVerifiedAt: ''
-  };
-  return base;
-};
-
-const idOf = value => value && typeof value === 'object' ? value._id : value || '';
-const toCsv = values => (Array.isArray(values) ? values.map(value => typeof value === 'string' ? value : value.name).filter(Boolean).join(', ') : '');
-const splitCsv = value => value.split(',').map(item => item.trim()).filter(Boolean);
-const skillSpecsToText = values => (Array.isArray(values) ? values.map(item => `${item.name}|${item.weight ?? 1}|${item.importance || 'high'}`).join(', ') : '');
-const parseSkillSpecs = (value, defaultWeight = 1, defaultImportance = 'high') => splitCsv(value).map(spec => {
-  const [name, rawWeight, rawImportance] = spec.split('|').map(part => part.trim());
-  const parsedWeight = rawWeight ? Number(rawWeight) : defaultWeight;
-  const importance = ['low', 'medium', 'high', 'critical'].includes(rawImportance) ? rawImportance : defaultImportance;
-  return { name, weight: Number.isFinite(parsedWeight) && parsedWeight >= 0 && parsedWeight <= 1 ? parsedWeight : defaultWeight, importance };
-});
-const dateInput = value => value ? new Date(value).toISOString().slice(0, 10) : '';
-const newLinkDraft = kind => {
-  if (kind === 'video') return { title: '', url: '', provider: 'YouTube', skill: '', needsReview: true, isVerified: false, lastVerifiedAt: '' };
-  if (kind === 'certificate') return { label: '', url: '', type: 'Free', amount: '', currency: '', needsReview: true, isVerified: false, lastVerifiedAt: '' };
-  return { label: '', url: '', provider: '', skill: '', type: 'Free', amount: '', currency: '', needsReview: true, isVerified: false, lastVerifiedAt: '' };
-};
-
-const toForm = (section, record) => {
-  const form = { ...emptyForm(section), ...record, isActive: record.isActive !== false };
-  if (section === 'substreams') form.stream = idOf(record.stream);
-  if (section === 'roles') {
-    form.subDomain = idOf(record.subDomain);
-    form.requiredSkillsText = skillSpecsToText(record.requiredSkills?.length ? record.requiredSkills : (record.skills || []).map(name => ({ name })));
-    form.preferredSkillsText = skillSpecsToText(record.preferredSkills);
-    form.careerInfoSummary = record.careerInfo?.summary || '';
-    form.careerInfoResponsibilities = toCsv(record.careerInfo?.responsibilities);
-    form.careerInfoWorkEnvironment = record.careerInfo?.workEnvironment || '';
-    form.careerInfoOutlook = record.careerInfo?.outlook || '';
-  }
-  if (section === 'courses') {
-    form.stream = idOf(record.stream);
-    form.subDomain = idOf(record.subDomain);
-    form.role = idOf(record.role);
-    form.skillsCoveredText = toCsv(record.skillsCovered?.length ? record.skillsCovered : [record.skill]);
-    form.amount = record.amount ?? '';
-    form.lastVerifiedAt = dateInput(record.lastVerifiedAt);
-    form.externalMetadata = {
-      providerId: record.externalMetadata?.providerId || '',
-      providerUrl: record.externalMetadata?.providerUrl || '',
-      source: record.externalMetadata?.source || '',
-      additional: record.externalMetadata?.additional
-    };
-  }
-  if (section === 'certifications') {
-    form.subDomain = idOf(record.subDomain);
-    form.roles = (record.roles || []).map(idOf);
-    form.amount = record.amount ?? '';
-    form.lastVerifiedAt = dateInput(record.lastVerifiedAt);
-  }
-  if (section === 'jobs') {
-    form.role = idOf(record.role);
-    form.requirementsText = toCsv(record.requirements);
-    form.preferredSkillsText = toCsv(record.preferredSkills);
-    form.expiresAt = dateInput(record.expiresAt);
-    form.lastVerifiedAt = dateInput(record.lastVerifiedAt);
-  }
-  return form;
-};
-
-const makePayload = (section, form) => {
-  if (section === 'substreams') return { ...form, skills: splitCsv(form.skillsText || '') };
-  if (section === 'roles') {
-    const requiredSkills = parseSkillSpecs(form.requiredSkillsText || '');
-    const preferredSkills = parseSkillSpecs(form.preferredSkillsText || '', 0.5, 'medium');
-    const careerInfo = {
-      ...form.careerInfo,
-      summary: form.careerInfoSummary || '',
-      responsibilities: splitCsv(form.careerInfoResponsibilities || ''),
-      workEnvironment: form.careerInfoWorkEnvironment || '',
-      outlook: form.careerInfoOutlook || ''
-    };
-    return { ...form, careerInfo, skills: requiredSkills.map(skill => skill.name), requiredSkills, preferredSkills };
-  }
-  if (section === 'courses') {
-    const paidAmount = form.amount === '' ? null : Number(form.amount);
-    return {
-      ...form,
-      skillsCovered: splitCsv(form.skillsCoveredText || ''),
-      skill: splitCsv(form.skillsCoveredText || '')[0] || form.skill,
-      amount: form.type === 'Paid' ? paidAmount : 0,
-      stream: form.stream || null,
-      subDomain: form.subDomain || null,
-      role: form.role || null,
-      lastVerifiedAt: form.lastVerifiedAt || null
-    };
-  }
-  if (section === 'certifications') {
-    return { ...form, amount: form.amount === '' ? null : Number(form.amount), lastVerifiedAt: form.lastVerifiedAt || null };
-  }
-  if (section === 'jobs') {
-    return {
-      ...form,
-      requirements: splitCsv(form.requirementsText || ''),
-      preferredSkills: splitCsv(form.preferredSkillsText || ''),
-      expiresAt: form.expiresAt || null,
-      lastVerifiedAt: form.lastVerifiedAt || null
-    };
-  }
-  return form;
 };
 
 const displayName = (section, row) => {
@@ -378,7 +266,7 @@ const CatalogueManagement = () => {
       <SelectField label="Parent branch" name="stream" value={form.stream} options={references.streams.filter(item => item.isActive !== false)} onChange={setField} required />
       <Field label="Specialization name" name="name" value={form.name} onChange={setField} required />
       <TextField label="Description" name="description" value={form.description} onChange={setField} />
-      <TextField label="Specialization skills (comma separated)" name="skillsText" value={form.skillsText ?? toCsv(form.skills)} onChange={setField} rows={2} placeholder="Python, Statistical modeling" />
+      <TextField label="Specialization skills (comma separated)" name="skillsText" value={form.skillsText} onChange={setField} rows={2} placeholder="Python, Statistical modeling" />
       <ActiveField value={form.isActive} onChange={setField} />
     </>;
 
