@@ -1,5 +1,4 @@
-import { motion } from 'framer-motion';
-import { useState } from 'react';
+import { motion as Motion } from 'framer-motion';
 
 const AnimatedCard = ({
     children,
@@ -9,8 +8,6 @@ const AnimatedCard = ({
     hover = true,
     ...props
 }) => {
-    const [isHovered, setIsHovered] = useState(false);
-
     const cardVariants = {
         hidden: {
             opacity: 0,
@@ -46,13 +43,11 @@ const AnimatedCard = ({
         : 'bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600';
 
     return (
-        <motion.div
+        <Motion.div
             variants={cardVariants}
             initial="hidden"
             animate="visible"
             whileHover={hover ? hoverVariants.hover : undefined}
-            onHoverStart={() => setIsHovered(true)}
-            onHoverEnd={() => setIsHovered(false)}
             className={`
                 rounded-xl shadow-lg overflow-hidden
                 ${glassmorphismClass}
@@ -62,7 +57,7 @@ const AnimatedCard = ({
             {...props}
         >
             {children}
-        </motion.div>
+        </Motion.div>
     );
 };
 

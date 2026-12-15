@@ -35,7 +35,7 @@ const Profile = () => {
       }
     };
     fetchUserDetails();
-  }, []);
+  }, [updateUser]);
 
   useEffect(() => {
     if (user) {

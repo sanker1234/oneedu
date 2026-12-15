@@ -17,7 +17,7 @@ const Feedback = () => {
       await API.post('/user/feedback', { rating, comment });
       setSubmitted(true);
       setTimeout(() => navigate('/dashboard'), 2000);
-    } catch (err) {
+    } catch {
       alert('Failed to submit feedback');
     } finally {
       setLoading(false);

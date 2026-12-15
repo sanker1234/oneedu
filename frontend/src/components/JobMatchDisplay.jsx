@@ -1,19 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from '../api/axios';
 import { Target, CheckCircle, XCircle, TrendingUp } from 'lucide-react';
 
-const JobMatchDisplay = ({ jobId, userSkills }) => {
+const JobMatchDisplay = ({ jobId }) => {
     const [matchData, setMatchData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
-    useEffect(() => {
-        if (jobId) {
-            void fetchMatchScore();
-        }
-    }, [jobId]);
-
-    const fetchMatchScore = async () => {
+    const fetchMatchScore = useCallback(async () => {
         try {
             setLoading(true);
             const response = await axios.get(`/user/jobs/match/${jobId}`);
@@ -24,7 +18,13 @@ const JobMatchDisplay = ({ jobId, userSkills }) => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [jobId]);
+
+    useEffect(() => {
+        if (jobId) {
+            void fetchMatchScore();
+        }
+    }, [jobId, fetchMatchScore]);
 
     if (loading) {
         return (
@@ -118,7 +118,7 @@ const JobMatchDisplay = ({ jobId, userSkills }) => {
                         Matching Skills ({matchingSkills.length})
                     </h4>
                     <div className="flex flex-wrap gap-2">
-                        {matchingSkills.map((skill, index) => (
+                        {matchingSkills.map((skill) => (
                             <span
                                 key={skill}
                                 className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 dark:bg-green-900/20 text-green-800 dark:text-green-300 text-sm rounded-full"
@@ -139,7 +139,7 @@ const JobMatchDisplay = ({ jobId, userSkills }) => {
                         Missing Skills ({missingSkills.length})
                     </h4>
                     <div className="flex flex-wrap gap-2">
-                        {missingSkills.map((skill, index) => (
+                        {missingSkills.map((skill) => (
                             <span
                                 key={skill}
                                 className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 dark:bg-red-900/20 text-red-800 dark:text-red-300 text-sm rounded-full"

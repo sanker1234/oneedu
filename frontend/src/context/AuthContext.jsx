@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, useContext, useMemo } from 'react';
+import { createContext, useState, useEffect, useContext, useMemo, useCallback } from 'react';
 import API from '../api/axios';
 import { normalizeUser } from './userNormalization';
 
@@ -55,13 +55,13 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
-  const updateUser = (userData) => {
+  const updateUser = useCallback((userData) => {
     setUser(normalizeUser(userData));
-  };
+  }, []);
 
   const contextValue = useMemo(
     () => ({ user, loading, login, register, logout, updateUser }),
-    [user, loading]
+    [user, loading, updateUser]
   );
 
   return (

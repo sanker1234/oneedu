@@ -23,7 +23,7 @@ const Dashboard = () => {
 
   useEffect(() => {
     const fetchData = async () => {
-      if (!user) return;
+      if (!user?._id) return;
       setLoading(true);
       try {
         const { data: streamsData } = await API.get('/user/streams');

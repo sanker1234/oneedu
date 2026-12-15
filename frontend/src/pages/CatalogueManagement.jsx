@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useCallback, useState } from 'react';
 import API from '../api/axios';
 import { BookOpen, Briefcase, Check, Edit, Layers3, Loader2, Plus, Search, ShieldCheck, Trash2, Users } from 'lucide-react';
 import {
@@ -187,7 +187,7 @@ const CatalogueManagement = () => {
     }
   };
 
-  const loadRows = async () => {
+  const loadRows = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -204,13 +204,13 @@ const CatalogueManagement = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, pagination.limit, search, section, status]);
 
   useEffect(() => { void loadReferences(); }, []);
   useEffect(() => {
     const timer = setTimeout(() => { void loadRows(); }, 200);
     return () => clearTimeout(timer);
-  }, [section, page, status, search]);
+  }, [loadRows]);
 
   const setField = (name, value) => setForm(current => {
     const updated = { ...current, [name]: value };

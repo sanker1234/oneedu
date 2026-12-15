@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion as Motion } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 
 const pageVariants = {
@@ -29,7 +29,7 @@ const PageTransition = ({ children }) => {
     const location = useLocation();
 
     return (
-        <motion.div
+        <Motion.div
             key={location.pathname}
             initial="initial"
             animate="in"
@@ -39,7 +39,7 @@ const PageTransition = ({ children }) => {
             className="w-full"
         >
             {children}
-        </motion.div>
+        </Motion.div>
     );
 };
 

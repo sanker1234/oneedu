@@ -16,7 +16,6 @@ const NotificationCenter = () => {
     const [unreadCount, setUnreadCount] = useState(0);
     const [loading, setLoading] = useState(true);
     const [showDropdown, setShowDropdown] = useState(false);
-    const [error, setError] = useState('');
 
     useEffect(() => {
         fetchNotifications();
@@ -28,7 +27,6 @@ const NotificationCenter = () => {
             const response = await axios.get('/notifications?limit=10');
             setNotifications(response.data.data);
         } catch (err) {
-            setError('Failed to load notifications');
             console.error('Notifications error:', err);
         } finally {
             setLoading(false);

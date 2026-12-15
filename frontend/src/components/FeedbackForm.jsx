@@ -14,7 +14,7 @@ const FeedbackForm = () => {
     try {
       await API.post('/user/feedback', { rating, comment });
       setSubmitted(true);
-    } catch (err) {
+    } catch {
       alert('Failed to submit feedback');
     } finally {
       setLoading(false);

@@ -23,7 +23,16 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      // Uppercase identifiers are components/constants. JSX usage is not
+      // tracked by the core rule without eslint-plugin-react, so keep the
+      // argument exception scoped to the known JSX-only icon alias.
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^Icon$' }],
+    },
+  },
+  {
+    files: ['seeder.js'],
+    languageOptions: {
+      globals: globals.node,
     },
   },
 ])

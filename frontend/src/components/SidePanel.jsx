@@ -31,7 +31,7 @@ const SidePanel = () => {
       }
     };
 
-    if (user) {
+    if (user?._id) {
       void fetchStreams();
     }
   }, [user?._id, selectedStreamId]);
