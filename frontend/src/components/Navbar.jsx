@@ -1,151 +1,297 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion as Motion, useReducedMotion } from 'framer-motion';
 import {
-  LogOut,
+  ArrowRight,
+  Briefcase,
+  Compass,
+  FileText,
   LayoutDashboard,
-  Settings,
-  Sun,
-  Moon,
+  LogOut,
+  Menu,
   MessageSquare,
   Search,
-  Briefcase,
-  FileText,
-  ChevronDown,
-  ChevronUp,
+  ShieldCheck,
+  UserRound,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/useTheme';
 import NotificationCenter from './NotificationCenter';
-import logo from '../assets/logo.svg';
+import { Avatar, Brand, Button } from './ui';
+import { cx } from '../lib/styles';
+import { motionTokens } from '../lib/motion';
 
-const Navbar = () => {
-  const [showMore, setShowMore] = useState(false);
+const sectionLinks = [
+  { label: 'Why OneEdu', to: '/#benefits' },
+  { label: 'How it works', to: '/#how-it-works' },
+  { label: 'Career paths', to: '/#career-paths' },
+  { label: 'Inside the product', to: '/#preview' },
+];
+
+const studentLinks = [
+  { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+  { label: 'Explore', to: '/search', icon: Search },
+  { label: 'Applications', to: '/applications', icon: Briefcase },
+  { label: 'Resume', to: '/resume', icon: FileText },
+  { label: 'Feedback', to: '/feedback', icon: MessageSquare },
+];
+
+const Navbar = ({ isPublicRoute = false }) => {
   const { user, logout, loading } = useAuth();
-  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [menu, setMenu] = useState({ open: false, path: location.pathname });
+  const reduceMotion = useReducedMotion();
+  const menuRef = useRef(null);
+
+  const isLanding = location.pathname === '/';
+  const isAdmin = user?.role === 'admin';
+  const homeTarget = user && !isLanding ? (isAdmin ? '/admin' : '/dashboard') : '/';
+  // The menu closes itself when the route changes, without a state-setting effect.
+  const menuOpen = menu.open && menu.path === location.pathname;
+  const setMenuOpen = (next) =>
+    setMenu({
+      open: typeof next === 'function' ? next(menuOpen) : next,
+      path: location.pathname,
+    });
+  const closeMenu = () => setMenuOpen(false);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setMenu({ open: false, path: location.pathname });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen, location.pathname]);
 
   const handleLogout = () => {
+    closeMenu();
     logout();
     navigate('/login');
   };
 
+  const isActive = (to) =>
+    to === '/dashboard' ? location.pathname === '/dashboard' : location.pathname === to || location.pathname.startsWith(`${to}/`);
+
+  const navLinkClass = (to) =>
+    cx(
+      'inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-meta font-medium transition-colors duration-micro ease-standard',
+      isActive(to) ? 'bg-forest/[0.08] text-forest' : 'text-muted hover:bg-ink/[0.05] hover:text-ink'
+    );
+
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-cream dark:bg-slate-900 shadow-sm border-b border-secondary/10 dark:border-slate-800 transition-colors">
-      <div className="max-w-full mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16">
-          <div className="flex items-center gap-3">
-            {/* Fun Bird Logo */}
-            <Link to="/" className="flex items-center gap-2 hover:opacity-90 transition group">
-              <img src={logo} alt="OneEdu logo" className="w-10 h-10 drop-shadow-md" />
-              <span className="text-2xl font-bold text-primary dark:text-amber-200">
-                OneEdu
-              </span>
-            </Link>
-          </div>
-          <div className="flex items-center space-x-4">
-            <button
-              onClick={toggleTheme}
-              className="p-2 rounded-full border border-transparent hover:border-gray-200 dark:hover:border-slate-700 bg-white/70 dark:bg-slate-800 text-gray-700 dark:text-amber-100 transition"
-              title="Toggle theme"
-            >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-            {loading ? (
-              <div className="w-8 h-8 rounded-full border-2 border-primary/20 border-t-primary animate-spin"></div>
-            ) : user && user._id ? (
-              <>
-                <NotificationCenter />
-                {user.role === 'admin' ? (
-                  <Link to="/admin" className="text-gray-700 dark:text-amber-100 hover:text-primary dark:hover:text-amber-200 flex items-center gap-1 font-bold">
-                    <Settings size={18} />
-                    Admin Panel
-                  </Link>
-                ) : (
-                  <>
-                    <Link
-                      to="/dashboard"
-                      className="text-gray-700 dark:text-amber-100 hover:text-primary dark:hover:text-amber-200 flex items-center gap-1"
-                    >
-                      <LayoutDashboard size={18} />
-                      Dashboard
-                    </Link>
+    <header className="no-print fixed inset-x-0 top-0 z-navigation border-b border-line/70 bg-canvas/90 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <Brand to={homeTarget} onClick={closeMenu} />
 
-                    <Link
-                      to="/feedback"
-                      className="p-2 rounded-full border border-transparent hover:border-orange-400 dark:hover:border-orange-400 bg-gradient-to-br from-orange-400 to-red-500 text-white transition hover:shadow-lg shadow-md transform hover:scale-110 hover:from-orange-500 hover:to-red-600"
-                      title="Send Feedback"
-                    >
-                      <MessageSquare size={18} />
-                    </Link>
-
-                    <div className="relative">
-                      <button
-                        onClick={() => setShowMore(prev => !prev)}
-                        className="flex items-center gap-1 text-gray-700 dark:text-amber-100 hover:text-primary dark:hover:text-amber-200 px-3 py-2 rounded-md border border-transparent hover:border-gray-200 dark:hover:border-slate-700 transition"
-                      >
-                        More
-                        {showMore ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                      </button>
-
-                      {showMore && (
-                        <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-md shadow-lg z-50">
-                          <Link
-                            to="/search"
-                            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-amber-100 hover:bg-gray-50 dark:hover:bg-slate-800"
-                            onClick={() => setShowMore(false)}
-                          >
-                            <Search size={16} />
-                            Search
-                          </Link>
-                          <Link
-                            to="/applications"
-                            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-amber-100 hover:bg-gray-50 dark:hover:bg-slate-800"
-                            onClick={() => setShowMore(false)}
-                          >
-                            <Briefcase size={16} />
-                            Applications
-                          </Link>
-                          <Link
-                            to="/resume"
-                            className="flex items-center gap-2 px-4 py-2 text-sm text-gray-700 dark:text-amber-100 hover:bg-gray-50 dark:hover:bg-slate-800"
-                            onClick={() => setShowMore(false)}
-                          >
-                            <FileText size={16} />
-                            Resume
-                          </Link>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-                <Link to="/profile" className="flex items-center gap-2 border-l pl-4 border-gray-200 dark:border-slate-800 hover:opacity-80 transition">
-                  <img
-                    src={user.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix'}
-                    alt="Avatar"
-                    className="w-8 h-8 rounded-full border border-gray-200 dark:border-slate-800"
-                  />
-                  <span className="text-sm font-bold text-gray-700 dark:text-amber-100">{user.name}</span>
-                </Link>
-                <button
-                  onClick={handleLogout}
-                  className="text-red-500 hover:text-red-700 p-1 rounded-full hover:bg-red-50 dark:hover:bg-slate-800"
-                  title="Logout"
+        {isPublicRoute ? (
+          <>
+            <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
+              {sectionLinks.map((link) => (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  className="rounded-full px-3.5 py-2 text-meta font-medium text-muted transition-colors duration-micro ease-standard hover:bg-ink/[0.05] hover:text-ink"
                 >
-                  <LogOut size={18} />
-                </button>
-              </>
-            ) : (
-              <>
-                <Link to="/login" className="text-gray-700 dark:text-amber-100 hover:text-primary dark:hover:text-amber-200">Login</Link>
-                <Link to="/register" className="bg-primary text-white px-4 py-2 rounded-md hover:bg-secondary transition">
-                  Register
+                  {link.label}
                 </Link>
-              </>
-            )}
-          </div>
-        </div>
+              ))}
+            </nav>
+
+            <div className="hidden items-center gap-3 lg:flex">
+              {loading ? (
+                <div className="h-9 w-24 animate-pulse rounded-full bg-ink/[0.06]" aria-hidden="true" />
+              ) : user ? (
+                <Button as={Link} to={isAdmin ? '/admin' : '/dashboard'} size="sm" icon={LayoutDashboard}>
+                  {isAdmin ? 'Admin console' : 'Open dashboard'}
+                </Button>
+              ) : (
+                <>
+                  <Link
+                    to="/login"
+                    className="rounded-full px-3.5 py-2 text-meta font-medium text-muted transition-colors duration-micro ease-standard hover:text-ink"
+                  >
+                    Log in
+                  </Link>
+                  <Button as={Link} to="/register" size="sm" icon={ArrowRight} className="flex-row-reverse">
+                    Get started
+                  </Button>
+                </>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <nav aria-label="Application" className="hidden items-center gap-0.5 lg:flex">
+              {isAdmin ? (
+                <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs font-medium text-muted">
+                  <ShieldCheck size={13} className="text-forest" aria-hidden="true" />
+                  Administration
+                </span>
+              ) : (
+                studentLinks.map(({ label, to, icon: Icon }) => (
+                  <Link key={to} to={to} className={navLinkClass(to)}>
+                    <Icon size={15} aria-hidden="true" />
+                    {label}
+                  </Link>
+                ))
+              )}
+            </nav>
+
+            <div className="ml-auto flex items-center gap-2 lg:ml-4">
+              {loading ? (
+                <div className="h-8 w-8 animate-pulse rounded-full bg-ink/[0.06]" aria-hidden="true" />
+              ) : user && user._id ? (
+                <>
+                  <NotificationCenter />
+                  <Link
+                    to="/profile"
+                    className="hidden items-center gap-2.5 rounded-full py-1 pl-1 pr-3 transition-colors duration-micro ease-standard hover:bg-ink/[0.04] sm:inline-flex"
+                    aria-label={`Your profile: ${user.name}`}
+                  >
+                    <Avatar name={user.name} src={user.avatar} size="sm" />
+                    <span className="hidden max-w-[9rem] truncate text-meta font-medium text-ink xl:inline">
+                      {user.name}
+                    </span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title="Log out"
+                    aria-label="Log out"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors duration-micro ease-standard hover:bg-clay/[0.08] hover:text-clay lg:h-9 lg:w-9"
+                  >
+                    <LogOut size={17} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen((open) => !open)}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-line bg-panel text-ink transition-colors duration-micro ease-standard hover:border-forest/35 lg:hidden"
+                    aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                    aria-expanded={menuOpen}
+                    aria-controls="app-mobile-menu"
+                  >
+                    {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+                  </button>
+                </>
+              ) : (
+                <Button as={Link} to="/login" size="sm" variant="secondary">
+                  Log in
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+
+        {isPublicRoute ? (
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-control border border-line bg-panel text-ink transition-colors duration-micro ease-standard hover:border-forest/35 lg:hidden"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={menuOpen}
+            aria-controls="public-mobile-menu"
+          >
+            {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+          </button>
+        ) : null}
       </div>
-    </nav>
+
+      <AnimatePresence>
+        {menuOpen ? (
+          <Motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: motionTokens.duration.overlay, ease: motionTokens.ease.editorial }}
+            className="border-t border-line bg-panel"
+          >
+            {isPublicRoute ? (
+              <div id="public-mobile-menu" className="px-4 pb-5 pt-4 lg:hidden">
+                <nav aria-label="Mobile primary" className="flex flex-col">
+                  {sectionLinks.map((link) => (
+                    <Link
+                      key={link.to}
+                      to={link.to}
+                      onClick={closeMenu}
+                      className="rounded-control px-3 py-3 text-sm font-medium text-ink/80 transition-colors duration-micro ease-standard hover:bg-ink/[0.04]"
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
+                </nav>
+                <div className="mt-2 grid gap-2 border-t border-line pt-4">
+                  {user ? (
+                    <Button as={Link} to={isAdmin ? '/admin' : '/dashboard'} onClick={closeMenu} icon={LayoutDashboard}>
+                      {isAdmin ? 'Open admin console' : 'Open dashboard'}
+                    </Button>
+                  ) : (
+                    <>
+                      <Button as={Link} to="/register" onClick={closeMenu}>
+                        Get started
+                      </Button>
+                      <Button as={Link} to="/login" variant="secondary" onClick={closeMenu}>
+                        Log in
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : user ? (
+              <div id="app-mobile-menu" ref={menuRef} className="px-4 pb-5 pt-4 lg:hidden">
+                <Link
+                  to="/profile"
+                  onClick={closeMenu}
+                  className="mb-3 flex items-center gap-3 rounded-control border border-line bg-raised px-3 py-3"
+                >
+                  <Avatar name={user.name} src={user.avatar} size="sm" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-ink">{user.name}</span>
+                    <span className="block truncate text-xs text-muted">{user.email}</span>
+                  </span>
+                </Link>
+                <nav aria-label="Mobile app navigation" className="flex flex-col gap-0.5">
+                  {isAdmin ? (
+                    <Link
+                      to="/admin"
+                      onClick={closeMenu}
+                      className="flex min-h-11 items-center gap-3 rounded-control px-3 py-3 text-sm font-medium text-ink/80 transition-colors duration-micro ease-standard hover:bg-ink/[0.04]"
+                    >
+                      <ShieldCheck size={16} aria-hidden="true" /> Admin console
+                    </Link>
+                  ) : (
+                    studentLinks.map(({ label, to, icon: Icon }) => (
+                      <Link
+                        key={to}
+                        to={to}
+                        onClick={closeMenu}
+                        className={cx(
+                          'flex min-h-11 items-center gap-3 rounded-control px-3 py-3 text-sm font-medium transition-colors duration-micro ease-standard',
+                          isActive(to) ? 'bg-forest/[0.07] text-forest' : 'text-ink/80 hover:bg-ink/[0.04]'
+                        )}
+                      >
+                        <Icon size={16} aria-hidden="true" /> {label}
+                      </Link>
+                    ))
+                  )}
+                  <Link
+                    to="/profile"
+                    onClick={closeMenu}
+                    className="flex min-h-11 items-center gap-3 rounded-control px-3 py-3 text-sm font-medium text-ink/80 transition-colors duration-micro ease-standard hover:bg-ink/[0.04]"
+                  >
+                    <UserRound size={16} aria-hidden="true" /> Profile
+                  </Link>
+                </nav>
+                <Button variant="danger" icon={LogOut} onClick={handleLogout} className="mt-3 w-full">
+                  Log out
+                </Button>
+              </div>
+            ) : null}
+          </Motion.div>
+        ) : null}
+      </AnimatePresence>
+    </header>
   );
 };
 

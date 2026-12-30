@@ -2,12 +2,13 @@ const User = require('../models/User');
 const LoginLog = require('../models/LoginLog');
 const jwt = require('jsonwebtoken');
 const userService = require('../services/userService');
+const { safeLogError, sendError } = require('../utils/errorResponse');
 
 const logAuthenticationEvent = async (entry) => {
     try {
         await LoginLog.create(entry);
     } catch (err) {
-        console.error('Authentication event logging failed:', err.message);
+        safeLogError('Authentication event logging failed:', err);
     }
 };
 
@@ -45,8 +46,10 @@ exports.register = async (req, res) => {
 
         sendTokenResponse(user, 201, res);
     } catch (err) {
-        console.error('Registration Error:', err);
-        res.status(400).json({ success: false, message: err.message });
+        sendError(res, err, {
+            duplicateMessage: 'User already exists',
+            logContext: 'Registration Error:'
+        });
     }
 };
 
@@ -81,8 +84,10 @@ exports.login = async (req, res) => {
             return res.status(401).json({ success: false, message: 'Invalid credentials' });
         }
 
-        console.error('Login failed due to an internal error:', err.message);
-        return res.status(500).json({ success: false, message: 'Unable to log in. Please try again.' });
+        return sendError(res, err, {
+            serverMessage: 'Unable to log in. Please try again.',
+            logContext: 'Login failed due to an internal error:'
+        });
     }
 };
 
@@ -96,7 +101,7 @@ exports.getMe = async (req, res) => {
             });
         res.status(200).json({ success: true, data: user });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getMe:' });
     }
 };
 
@@ -118,7 +123,7 @@ exports.updateDetails = async (req, res) => {
             data: user
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in updateDetails:' });
     }
 };
 
@@ -141,7 +146,7 @@ exports.updatePassword = async (req, res) => {
 
         sendTokenResponse(user, 200, res);
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in updatePassword:' });
     }
 };
 

@@ -31,5 +31,12 @@ Thumbs.db
 *.suo
 *.sw?
 
-# Local tooling
+# Local tooling / private config
 *.local
+.vercel/
+opencode.json
+.opencode/
+.agents/
+.impeccable/
+skills-lock.json
+FINAL_REPORT.md

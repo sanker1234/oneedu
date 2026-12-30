@@ -1,64 +1,25 @@
-import { motion as Motion } from 'framer-motion';
+import { motion as Motion, useReducedMotion } from 'framer-motion';
+import { cx } from '../lib/styles';
 
-const AnimatedCard = ({
-    children,
-    className = '',
-    delay = 0,
-    glassmorphism = true,
-    hover = true,
-    ...props
-}) => {
-    const cardVariants = {
-        hidden: {
-            opacity: 0,
-            y: 20,
-            scale: 0.95
-        },
-        visible: {
-            opacity: 1,
-            y: 0,
-            scale: 1,
-            transition: {
-                duration: 0.5,
-                delay: delay,
-                ease: 'easeOut'
-            }
-        }
-    };
+const AnimatedCard = ({ children, className = '', delay = 0, hover = true, ...props }) => {
+  const reduceMotion = useReducedMotion();
 
-    const hoverVariants = {
-        hover: {
-            y: -8,
-            scale: 1.02,
-            boxShadow: '0 20px 40px rgba(0, 0, 0, 0.1)',
-            transition: {
-                duration: 0.3,
-                ease: 'easeOut'
-            }
-        }
-    };
-
-    const glassmorphismClass = glassmorphism
-        ? 'backdrop-blur-md bg-white/70 dark:bg-slate-800/70 border border-white/20 dark:border-slate-700/20'
-        : 'bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600';
-
-    return (
-        <Motion.div
-            variants={cardVariants}
-            initial="hidden"
-            animate="visible"
-            whileHover={hover ? hoverVariants.hover : undefined}
-            className={`
-                rounded-xl shadow-lg overflow-hidden
-                ${glassmorphismClass}
-                ${hover ? 'cursor-pointer' : ''}
-                ${className}
-            `}
-            {...props}
-        >
-            {children}
-        </Motion.div>
-    );
+  return (
+    <Motion.div
+      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: '-40px' }}
+      transition={reduceMotion ? { duration: 0 } : { duration: 0.4, delay, ease: 'easeOut' }}
+      whileHover={hover && !reduceMotion ? { y: -2 } : undefined}
+      className={cx(
+        'rounded-card border border-line bg-panel shadow-soft transition-colors duration-200 hover:border-forest/30',
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </Motion.div>
+  );
 };
 
 export default AnimatedCard;

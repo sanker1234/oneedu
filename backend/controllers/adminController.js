@@ -6,6 +6,7 @@ const Job = require('../models/Job');
 const Feedback = require('../models/Feedback');
 const LoginLog = require('../models/LoginLog');
 const User = require('../models/User');
+const { sendError } = require('../utils/errorResponse');
 
 // --- Stream Controllers ---
 exports.getStreams = async (req, res) => {
@@ -13,7 +14,7 @@ exports.getStreams = async (req, res) => {
         const streams = await Stream.find();
         res.status(200).json({ success: true, data: streams });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -22,7 +23,7 @@ exports.createStream = async (req, res) => {
         const stream = await Stream.create(req.body);
         res.status(201).json({ success: true, data: stream });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -31,7 +32,7 @@ exports.updateStream = async (req, res) => {
         const stream = await Stream.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
         res.status(200).json({ success: true, data: stream });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -41,7 +42,7 @@ exports.deleteStream = async (req, res) => {
         if (!stream) return res.status(404).json({ success: false, message: 'Branch not found' });
         res.status(200).json({ success: true, data: stream });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -51,7 +52,7 @@ exports.createSubStream = async (req, res) => {
         const subdomain = await SubDomain.create(req.body);
         res.status(201).json({ success: true, data: subdomain });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -63,7 +64,7 @@ exports.updateSubStream = async (req, res) => {
         }
         res.status(200).json({ success: true, data: subdomain });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -73,7 +74,7 @@ exports.deleteSubStream = async (req, res) => {
         if (!subdomain) return res.status(404).json({ success: false, message: 'Specialization not found' });
         res.status(200).json({ success: true, data: subdomain });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -86,7 +87,7 @@ exports.getAllRoles = async (req, res) => {
         });
         res.status(200).json({ success: true, data: roles });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -95,7 +96,7 @@ exports.createRole = async (req, res) => {
         const role = await Role.create(req.body);
         res.status(201).json({ success: true, data: role });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -104,7 +105,7 @@ exports.updateRole = async (req, res) => {
         const role = await Role.findByIdAndUpdate(req.params.id, req.body, { new: true });
         res.status(200).json({ success: true, data: role });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -114,7 +115,7 @@ exports.deleteRole = async (req, res) => {
         if (!role) return res.status(404).json({ success: false, message: 'Role not found' });
         res.status(200).json({ success: true, data: role });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -124,7 +125,7 @@ exports.getAllCourses = async (req, res) => {
         const courses = await Course.find();
         res.status(200).json({ success: true, data: courses });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -133,7 +134,7 @@ exports.addCourse = async (req, res) => {
         const course = await Course.create(req.body);
         res.status(201).json({ success: true, data: course });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -145,7 +146,7 @@ exports.updateCourse = async (req, res) => {
         }
         res.status(200).json({ success: true, data: course });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -157,7 +158,7 @@ exports.deleteCourse = async (req, res) => {
         }
         res.status(200).json({ success: true, data: course });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -167,7 +168,7 @@ exports.addJob = async (req, res) => {
         const job = await Job.create(req.body);
         res.status(201).json({ success: true, data: job });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -177,7 +178,7 @@ exports.getAllFeedback = async (req, res) => {
         const feedbacks = await Feedback.find().populate('user', 'name email');
         res.status(200).json({ success: true, data: feedbacks });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -190,7 +191,7 @@ exports.getLoginLogs = async (req, res) => {
             .limit(100);
         res.status(200).json({ success: true, data: logs });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -200,7 +201,9 @@ exports.getLoginLogsStats = async (req, res) => {
         const totalLogins = await LoginLog.countDocuments();
         const successfulLogins = await LoginLog.countDocuments({ status: 'success' });
         const failedLogins = await LoginLog.countDocuments({ status: 'failed' });
-        const uniqueUsers = await LoginLog.distinct('user');
+        const uniqueUsers = await LoginLog.distinct('user', {
+            user: { $ne: null }
+        });
         
         // Get logins in last 7 days
         const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -220,7 +223,7 @@ exports.getLoginLogsStats = async (req, res) => {
             }
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -238,7 +241,7 @@ exports.getAllUsers = async (req, res) => {
             total: users.length
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -269,7 +272,7 @@ exports.getUserStats = async (req, res) => {
             }
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -289,7 +292,7 @@ exports.deleteLoginLog = async (req, res) => {
             data: deletedLog
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -305,6 +308,6 @@ exports.deleteUserLoginLogs = async (req, res) => {
             deletedCount: result.deletedCount
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };

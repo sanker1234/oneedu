@@ -1,13 +1,53 @@
 const notificationService = require('../services/notificationService');
+const { sendError } = require('../utils/errorResponse');
+
+const DEFAULT_NOTIFICATION_LIMIT = 20;
+const MAX_NOTIFICATION_LIMIT = 100;
+
+const parseIntegerQuery = (rawValue, { min, max }) => {
+    if (typeof rawValue !== 'string' || !/^\d+$/.test(rawValue)) {
+        return null;
+    }
+
+    const value = Number(rawValue);
+    if (!Number.isSafeInteger(value) || value < min || (max !== undefined && value > max)) {
+        return null;
+    }
+
+    return value;
+};
 
 // Get user's notifications
 exports.getNotifications = async (req, res) => {
     try {
-        const { limit = 20, offset = 0 } = req.query;
+        const { limit: rawLimit, offset: rawOffset } = req.query;
+
+        let limit = DEFAULT_NOTIFICATION_LIMIT;
+        if (rawLimit !== undefined) {
+            limit = parseIntegerQuery(rawLimit, { min: 1, max: MAX_NOTIFICATION_LIMIT });
+            if (limit === null) {
+                return res.status(400).json({
+                    success: false,
+                    message: `limit must be an integer between 1 and ${MAX_NOTIFICATION_LIMIT}`
+                });
+            }
+        }
+
+        let offset = 0;
+        if (rawOffset !== undefined) {
+            offset = parseIntegerQuery(rawOffset, { min: 0 });
+            if (offset === null) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'offset must be a non-negative integer'
+                });
+            }
+        }
+
         const notifications = await notificationService.getUserNotifications(
             req.user.id,
-            parseInt(limit),
-            parseInt(offset)
+            limit,
+            offset
         );
 
         res.status(200).json({
@@ -15,8 +55,7 @@ exports.getNotifications = async (req, res) => {
             data: notifications
         });
     } catch (err) {
-        console.error('Error in getNotifications:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getNotifications:' });
     }
 };
 
@@ -30,8 +69,7 @@ exports.getUnreadCount = async (req, res) => {
             data: { unreadCount: count }
         });
     } catch (err) {
-        console.error('Error in getUnreadCount:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getUnreadCount:' });
     }
 };
 
@@ -50,8 +88,7 @@ exports.markAsRead = async (req, res) => {
             data: notification
         });
     } catch (err) {
-        console.error('Error in markAsRead:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in markAsRead:' });
     }
 };
 
@@ -65,8 +102,7 @@ exports.markAllAsRead = async (req, res) => {
             message: 'All notifications marked as read'
         });
     } catch (err) {
-        console.error('Error in markAllAsRead:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in markAllAsRead:' });
     }
 };
 
@@ -85,8 +121,7 @@ exports.deleteNotification = async (req, res) => {
             message: 'Notification deleted successfully'
         });
     } catch (err) {
-        console.error('Error in deleteNotification:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in deleteNotification:' });
     }
 };
 
@@ -108,7 +143,6 @@ exports.createTestNotification = async (req, res) => {
             data: notification
         });
     } catch (err) {
-        console.error('Error in createTestNotification:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in createTestNotification:' });
     }
 };

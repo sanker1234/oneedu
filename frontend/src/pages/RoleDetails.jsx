@@ -1,11 +1,199 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import API from '../api/axios';
-import { useAuth } from '../context/AuthContext';
-import { 
-  ArrowLeft, CheckCircle2, Circle, ExternalLink, 
-  DollarSign, Building2, BookCheck, AlertCircle, Zap
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  BookCheck,
+  Briefcase,
+  CheckCircle2,
+  Circle,
+  DollarSign,
+  ExternalLink,
+  Play,
+  Target,
 } from 'lucide-react';
+import API from '../api/axios';
+import PageTransition from '../components/PageTransition';
+import {
+  Alert,
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  ProgressBar,
+  Skeleton,
+} from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { useDeclareActiveStream } from '../context/ActiveStreamContext';
+import { cx, friendlyError } from '../lib/styles';
+import { salaryRangeLabel } from './searchResultUtils';
+
+const RoleSkeleton = () => (
+  <div className="space-y-8" aria-label="Loading role roadmap">
+    <Skeleton className="h-4 w-36" />
+    <div className="space-y-3 border-b border-line pb-8">
+      <Skeleton className="h-4 w-40" />
+      <Skeleton className="h-10 w-2/3" />
+      <Skeleton className="h-4 w-1/2" />
+    </div>
+    <div className="grid gap-10 lg:grid-cols-[1fr_18rem]">
+      <div className="space-y-4">
+        {[0, 1, 2].map((item) => (
+          <Skeleton key={item} className="h-28" />
+        ))}
+      </div>
+      <Skeleton className="h-64 rounded-card" />
+    </div>
+  </div>
+);
+
+const CourseRow = ({ course, progress, updating, onProgress, roleId, learnContext }) => {
+  const completionPct = Math.round(Number(progress?.completionPercentage) || 0);
+  const isCompleted = Boolean(progress?.isCompleted);
+  const busy = Boolean(updating);
+  const learnLabel = isCompleted
+    ? 'Review course'
+    : progress
+      ? 'Continue learning'
+      : 'Start learning';
+  const learnPath = roleId
+    ? `/learn/${course._id}?role=${encodeURIComponent(roleId)}`
+    : `/learn/${course._id}`;
+
+  return (
+    <li className="grid gap-5 py-6 sm:grid-cols-[1fr_15rem]">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="font-display text-lg font-semibold leading-snug text-ink">
+            {course.link ? (
+              <a
+                href={course.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-forest"
+              >
+                {course.title}
+              </a>
+            ) : (
+              course.title
+            )}
+          </h4>
+          <Badge tone={course.type === 'Paid' ? 'warning' : 'success'}>
+            {course.type === 'Paid' ? 'Paid' : 'Free'}
+          </Badge>
+          {course.skill ? <Badge tone="neutral">{course.skill}</Badge> : null}
+        </div>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+          <span>{course.provider || 'Provider not listed'}</span>
+          <span aria-hidden="true">·</span>
+          <span>{course.duration || 'Self-paced'}</span>
+          {course.type === 'Paid' && course.amount !== undefined && course.amount !== null ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-0.5 font-medium text-brass">
+                <DollarSign size={10} aria-hidden="true" />
+                {course.amount}
+              </span>
+            </>
+          ) : null}
+        </p>
+        {course.description ? (
+          <p className="mt-2 max-w-2xl text-pretty text-[13px] leading-relaxed text-muted">{course.description}</p>
+        ) : null}
+
+        {(course.certifications?.length > 0 || course.targetCompanies?.length > 0) ? (
+          <div className="mt-3 space-y-2">
+            {course.certifications?.length > 0 ? (
+              <p className="text-[11px] leading-relaxed text-faint">
+                Certifications:{' '}
+                {course.certifications
+                  .map((cert) => [cert.name, cert.issuer].filter(Boolean).join(' · '))
+                  .join('; ')}
+              </p>
+            ) : null}
+            {course.targetCompanies?.length > 0 ? (
+              <p className="text-[11px] leading-relaxed text-faint">
+                Companies asking for this: {course.targetCompanies.join(', ')}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            as={Link}
+            to={learnPath}
+            state={learnContext ? { course, context: learnContext } : { course }}
+            variant="primary"
+            size="sm"
+            icon={Play}
+          >
+            {learnLabel}
+          </Button>
+          {course.link ? (
+            <a
+              href={course.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-forest underline-offset-4 hover:underline"
+            >
+              Open course <ExternalLink size={11} aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="sm:border-l sm:border-line sm:pl-5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">Progress</span>
+          <span className={cx('tabular text-sm font-medium', isCompleted ? 'text-forest' : 'text-ink')}>
+            {completionPct}%
+          </span>
+        </div>
+        <ProgressBar
+          value={completionPct}
+          tone={isCompleted ? 'success' : 'accent'}
+          className="mt-2"
+          label={`${course.title} progress`}
+        />
+
+        <div className="mt-3 grid grid-cols-4 gap-1.5" role="group" aria-label={`Set progress for ${course.title}`}>
+          {[25, 50, 75, 100].map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              onClick={() => onProgress(course, pct, pct === 100)}
+              disabled={busy}
+              aria-pressed={completionPct === pct}
+              className={cx(
+                'rounded-md border py-1.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                completionPct === pct
+                  ? 'border-forest/45 bg-forest/[0.08] text-forest'
+                  : 'border-line bg-panel text-muted hover:border-forest/30 hover:text-ink'
+              )}
+            >
+              {pct}%
+            </button>
+          ))}
+        </div>
+
+        <Button
+          type="button"
+          variant={isCompleted ? 'secondary' : 'primary'}
+          size="sm"
+          loading={busy}
+          icon={isCompleted ? CheckCircle2 : Circle}
+          onClick={() => onProgress(course, isCompleted ? 0 : 100, !isCompleted)}
+          disabled={busy}
+          className="mt-2.5 w-full"
+        >
+          {isCompleted ? 'Mark incomplete' : 'Mark complete'}
+        </Button>
+      </div>
+    </li>
+  );
+};
 
 const RoleDetails = () => {
   const { id } = useParams();
@@ -13,40 +201,63 @@ const RoleDetails = () => {
   const navigate = useNavigate();
   const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [updatingCourse, setUpdatingCourse] = useState(null);
+  const [statusMessage, setStatusMessage] = useState(null);
+  const roleStreamId = role?.subDomain?.stream
+    ? (typeof role.subDomain.stream === 'object' ? role.subDomain.stream._id : role.subDomain.stream)
+    : '';
 
-  useEffect(() => {
-    const fetchRole = async () => {
-      try {
-        const { data } = await API.get(`/user/role-details/${id}`);
-        setRole(data.data);
-      } catch (error) {
-        console.error('Error fetching role details:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    void fetchRole();
+  useDeclareActiveStream(roleStreamId);
+
+  const fetchRole = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const { data } = await API.get(`/user/role-details/${id}`);
+      setRole(data?.data || null);
+    } catch (err) {
+      setError(friendlyError(err, 'Unable to load this role roadmap.'));
+      setRole(null);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
-  const handleCourseProgress = async (courseId, completionPercentage, isCompleted) => {
-    setUpdatingCourse(courseId);
+  useEffect(() => {
+    void fetchRole();
+  }, [fetchRole]);
+
+  const handleCourseProgress = async (course, completionPercentage, isCompleted) => {
+    setUpdatingCourse(course._id);
+    setStatusMessage(null);
     try {
       const { data: progressData } = await API.post('/user/course-progress', {
-        courseId,
+        courseId: course._id,
         completionPercentage,
-        isCompleted
+        isCompleted,
       });
-      // Update global user context with new progress data
-      updateUser(progressData.data);
-      
-      // Refresh role details to get updated progress within course list
-      const { data } = await API.get(`/user/role-details/${id}`);
-      setRole(data.data);
-    } catch (error) {
-      console.error('Course progress error:', error);
-      console.error('Error response:', error.response?.data);
-      alert('Failed to update course progress: ' + (error.response?.data?.message || error.message));
+      if (progressData?.data) updateUser(progressData.data);
+
+      // Refresh role details so course-level progress reflects the saved value.
+      try {
+        const { data } = await API.get(`/user/role-details/${id}`);
+        setRole(data?.data || null);
+      } catch {
+        // The progress itself saved; surface a softer warning below via status message.
+      }
+
+      setStatusMessage({
+        type: 'success',
+        text: isCompleted
+          ? `Marked “${course.title}” as completed.`
+          : `Saved ${completionPercentage}% progress for “${course.title}”.`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: friendlyError(err, 'Failed to update course progress. Please try again.'),
+      });
     } finally {
       setUpdatingCourse(null);
     }
@@ -60,463 +271,430 @@ const RoleDetails = () => {
     return progress || { completionPercentage: 0, isCompleted: false };
   };
 
-  if (loading) return <div className="p-10 text-center text-xl">Loading detailed roadmap...</div>;
-  if (!role) return <div className="p-10 text-center text-red-600">Role not found.</div>;
+  if (loading && !role) {
+    return (
+      <PageTransition>
+        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+          <RoleSkeleton />
+        </div>
+      </PageTransition>
+    );
+  }
+
+  if (error || !role) {
+    return (
+      <PageTransition>
+        <div className="mx-auto max-w-3xl space-y-5 px-4 py-10 sm:px-6">
+          <ErrorState
+            title="Role roadmap unavailable"
+            message={error || 'This role could not be found or is no longer active.'}
+            onRetry={() => void fetchRole()}
+          />
+          <div className="text-center">
+            <Button as={Link} to="/dashboard" variant="secondary" icon={ArrowLeft}>
+              Back to dashboard
+            </Button>
+          </div>
+        </div>
+      </PageTransition>
+    );
+  }
+
+  const skills = role.skills || [];
+  const courses = role.courses || [];
+  const uncategorized = courses.filter((course) => !skills.includes(course.skill));
+  const totalProgress = user?.courseProgress?.length
+    ? Math.round(
+        user.courseProgress.reduce((sum, item) => sum + (Number(item.completionPercentage) || 0), 0) /
+          user.courseProgress.length
+      )
+    : 0;
+  const completedCourses = user?.courseProgress?.filter((item) => item.isCompleted).length || 0;
+  const jobs = role.jobs || [];
+  const certifications = role.certifications || [];
+  const completedRoleCourses = courses.filter((course) => getCourseProgress(course._id).isCompleted).length;
+
+  const renderCourse = (course) => {
+    const progress = course.progress || getCourseProgress(course._id);
+    return (
+      <CourseRow
+        key={course._id}
+        course={course}
+        progress={progress}
+        updating={updatingCourse === course._id}
+        onProgress={handleCourseProgress}
+        roleId={id}
+        learnContext={{
+          roleId: id,
+          roleTitle: role.title || '',
+          subDomainName: role.subDomain?.name || '',
+          streamId: roleStreamId,
+          returnTo: `/role/${id}`,
+          returnLabel: role.title ? `Back to ${role.title}` : 'Back to career roadmap',
+        }}
+      />
+    );
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 min-h-[calc(100vh-200px)] pt-24 pb-32">
-      <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-primary hover:text-secondary mb-8 font-bold transition">
-        <ArrowLeft size={20} /> Back to Roles
-      </button>
+    <PageTransition>
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="inline-flex items-center gap-2 text-[13px] text-muted transition-colors hover:text-ink"
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Back to previous page
+        </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-        <div className="lg:col-span-2 space-y-10">
-          {/* Header with Background Image */}
-          <div className="relative rounded-3xl overflow-hidden shadow-xl h-80">
-            <img 
-              src="https://images.unsplash.com/photo-1516321318423-f06f70504c11?w=1200&h=400&fit=crop"
-              alt="Role header"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-primary/70 to-secondary/70"></div>
-            <div className="absolute inset-0 flex flex-col justify-end p-8 text-white">
-              <h1 className="text-4xl font-extrabold mb-4">{role.title}</h1>
-              <p className="text-xl text-blue-100 leading-relaxed">{role.description}</p>
-              <div className="mt-6 flex flex-wrap gap-2">
-                {(role.skills || []).map((skill) => (
-                  <span key={skill} className="bg-white/20 text-white px-4 py-2 rounded-full text-sm font-semibold backdrop-blur">
-                    {skill}
-                  </span>
-                ))}
-              </div>
-            </div>
+        {/* Role header */}
+        <header className="mt-6 border-b border-line pb-8">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Career role</span>
+            {role.subDomain?.name ? (
+              <>
+                <span className="text-xs text-faint" aria-hidden="true">
+                  /
+                </span>
+                <span className="text-[11px] font-medium text-muted">{role.subDomain.name}</span>
+              </>
+            ) : null}
           </div>
-
-          {role.certifications?.length > 0 && (
-            <section className="space-y-4">
-              <h2 className="text-2xl font-bold flex items-center gap-3"><BookCheck className="text-primary" size={28} /> Role Certifications</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {role.certifications.map(certification => (
-                  <article key={certification._id} className="rounded-xl border border-gray-200 bg-white p-5">
-                    <h3 className="font-bold text-gray-900">{certification.name}</h3>
-                    <p className="mt-1 text-sm text-gray-600">{certification.issuer}{certification.difficulty ? ` · ${certification.difficulty}` : ''}</p>
-                    <p className="mt-2 text-xs text-gray-500">
-                      {certification.verificationStatus === 'verified' ? 'Verified source' : 'Unverified listing'}
-                      {certification.amount != null ? ` · ${certification.amount} ${certification.currency || ''}` : ''}
-                    </p>
-                    {(certification.officialUrl || certification.examUrl) && (
-                      <a href={certification.officialUrl || certification.examUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-2 text-primary text-sm font-semibold">
-                        Credential details <ExternalLink size={14} />
-                      </a>
-                    )}
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Skills & Courses Roadmap */}
-          <section>
-            <h2 className="text-3xl font-bold mb-8 flex items-center gap-3">
-              <BookCheck className="text-primary" size={32} /> Complete Learning Roadmap
-            </h2>
-            <div className="space-y-8">
-              {(role.skills || []).map((skill) => {
-                const skillCourses = (role.courses || []).filter(c => c.skill === skill);
-                return (
-                  <div key={skill} className="border-l-4 border-primary pl-6">
-                    <h3 className="text-2xl font-bold mb-6 text-gray-900">{skill}</h3>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      {skillCourses.map((course) => {
-                        // Use progress from course object (refetched) or fallback to user context
-                        const progress = course.progress || getCourseProgress(course._id);
-                        const completionPct = progress?.completionPercentage || 0;
-                        const isCompleted = progress?.isCompleted || false;
-
-                        return (
-                          <div
-                            key={course._id}
-                            className="bg-white rounded-2xl border-2 border-gray-100 hover:border-primary transition-all shadow-sm hover:shadow-lg overflow-hidden group"
-                          >
-                            {/* Course Header */}
-                            <div className="p-6 bg-gradient-to-r from-gray-50 to-white group-hover:from-primary/5 transition">
-                              <div className="flex items-start justify-between mb-3">
-                                <h4 className="text-lg font-bold text-gray-900 group-hover:text-primary transition flex-1">
-                                  {course.title}
-                                </h4>
-                                <span className={`text-xs font-bold uppercase px-2 py-1 rounded-full whitespace-nowrap ml-2 ${
-                                  course.type === 'Paid'
-                                    ? 'bg-amber-100 text-amber-700' 
-                                    : 'bg-green-100 text-green-700'
-                                }`}>
-                                  {course.type === 'Paid' ? '💰 Paid' : '🎁 Free'}
-                                </span>
-                              </div>
-                              <p className="text-sm text-gray-600">{course.provider} • {course.duration}</p>
-                              {course.type === 'Paid' && course.amount !== undefined && course.amount !== null && (
-                                <div className="flex items-center gap-1 text-sm font-bold text-amber-600 mt-1">
-                                  <DollarSign size={14} /> {course.amount}
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Progress Section */}
-                            <div className="px-6 py-4 border-t border-gray-100">
-                              <div className="flex items-center justify-between mb-3">
-                                <span className="text-sm font-semibold text-gray-700">Progress</span>
-                                <span className={`text-lg font-bold ${completionPct === 100 ? 'text-green-600' : 'text-blue-600'}`}>
-                                  {completionPct}%
-                                </span>
-                              </div>
-                              
-                              {/* Progress Bar */}
-                              <div className="w-full bg-gray-200 rounded-full h-3 mb-4 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all duration-500 ${
-                                    completionPct === 100 ? 'bg-green-500' : 'bg-primary'
-                                  }`}
-                                  style={{ width: `${completionPct}%` }}
-                                ></div>
-                              </div>
-
-                              {/* Progress Controls */}
-                              <div className="flex gap-2 mb-4">
-                                {[25, 50, 75, 100].map((pct) => (
-                                  <button
-                                    key={pct}
-                                    onClick={() => handleCourseProgress(course._id, pct, pct === 100)}
-                                    disabled={updatingCourse === course._id}
-                                    className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all ${
-                                      completionPct === pct
-                                        ? 'bg-primary text-white shadow-md scale-105'
-                                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                                    } disabled:opacity-50`}
-                                  >
-                                    {pct}%
-                                  </button>
-                                ))}
-                              </div>
-
-                              {/* Completion Checkbox */}
-                              <button
-                                onClick={() => handleCourseProgress(course._id, isCompleted ? 0 : 100, !isCompleted)}
-                                disabled={updatingCourse === course._id}
-                                className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${
-                                  isCompleted
-                                    ? 'bg-green-500 text-white hover:bg-green-600'
-                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                                } disabled:opacity-50`}
-                              >
-                                {isCompleted ? (
-                                  <>
-                                    <CheckCircle2 size={20} /> Completed!
-                                  </>
-                                ) : (
-                                  <>
-                                    <Circle size={20} /> Mark Complete
-                                  </>
-                                )}
-                              </button>
-                            </div>
-
-                            {/* Course Description & Link */}
-                            <div className="px-6 py-4 bg-gray-50 border-t border-gray-100">
-                              <p className="text-sm text-gray-600 mb-4 line-clamp-2">{course.description}</p>
-                              
-                              {/* New: Certifications and Target Companies */}
-                              {(course.certifications?.length > 0 || course.targetCompanies?.length > 0) && (
-                                <div className="mb-4 p-4 bg-white rounded-xl border border-gray-100 space-y-3">
-                                  {course.certifications?.length > 0 && (
-                                    <div>
-                                      <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">Recommended Certifications</h5>
-                                      <div className="space-y-1">
-                                        {course.certifications.map((cert) => (
-                                          <a 
-                                            key={cert._id || cert.link || cert.name}
-                                            href={cert.link || undefined}
-                                            target={cert.link ? '_blank' : undefined}
-                                            rel="noreferrer"
-                                            className="flex items-center justify-between text-xs font-semibold text-primary hover:underline"
-                                          >
-                                            <span>• {cert.name}{cert.issuer ? ` • ${cert.issuer}` : ''}{cert.level ? ` • ${cert.level}` : ''}{cert.fee ? ` • ${cert.fee}` : ''}</span>
-                                              <span className="flex items-center gap-2">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] ${cert.type === 'Paid' ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>
-                                                  {cert.type}
-                                                </span>
-                                                {cert.type === 'Paid' && cert.amount !== undefined && cert.amount !== null && (
-                                                  <span className="text-[10px] font-bold text-amber-700 flex items-center gap-1"><DollarSign size={10} />{cert.amount}</span>
-                                                )}
-                                                <span className={`text-[10px] ${cert.isVerified ? 'text-emerald-700' : 'text-stone-500'}`}>{cert.isVerified ? 'Verified' : 'Unverified'}</span>
-                                              </span>
-                                          </a>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                                  {course.targetCompanies?.length > 0 && (
-                                    <div>
-                                      <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">Companies Asking for this</h5>
-                                      <div className="flex flex-wrap gap-2">
-                                        {course.targetCompanies.map((company) => (
-                                          <span key={company} className="px-2 py-1 bg-gray-100 text-gray-600 rounded text-[10px] font-bold">
-                                            {company}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              <a
-                                href={course.link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="w-full py-3 bg-primary text-white rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-secondary transition shadow-md"
-                              >
-                                Go to Course <ExternalLink size={18} />
-                              </a>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Uncategorized Courses Section */}
-              {(role.courses || []).some(c => !(role.skills || []).includes(c.skill)) && (
-                <div className="border-l-4 border-amber-400 pl-6 mt-12">
-                  <h3 className="text-2xl font-bold mb-6 text-gray-900 flex items-center gap-2">
-                    <BookCheck className="text-amber-500" size={24} /> Supplementary Learning
-                  </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {(role.courses || []).filter(c => !(role.skills || []).includes(c.skill)).map((course) => {
-                      const progress = course.progress || getCourseProgress(course._id);
-                      const completionPct = progress?.completionPercentage || 0;
-                      const isCompleted = progress?.isCompleted || false;
-                      
-                      return (
-                        <div key={course._id} className="bg-white rounded-2xl border-2 border-gray-100 hover:border-amber-400 transition-all shadow-sm hover:shadow-lg overflow-hidden group">
-                            {/* Course Header */}
-                            <div className="p-6 bg-gradient-to-r from-gray-50 to-white group-hover:from-amber-50 transition">
-                              <div className="flex items-start justify-between mb-3">
-                                <h4 className="text-lg font-bold text-gray-900 group-hover:text-amber-600 transition flex-1">
-                                  {course.title}
-                                </h4>
-                                <span className={`text-[10px] font-bold uppercase px-2 py-1 rounded-full whitespace-nowrap ml-2 bg-amber-100 text-amber-700`}>
-                                  {course.skill}
-                                </span>
-                              </div>
-                              <p className="text-sm text-gray-600">{course.provider} • {course.duration}</p>
-                              {course.type === 'Paid' && course.amount !== undefined && course.amount !== null && (
-                                <div className="flex items-center gap-1 text-sm font-bold text-amber-600 mt-1">
-                                  <DollarSign size={14} /> {course.amount}
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Progress Section */}
-                            <div className="px-6 py-4 border-t border-gray-100">
-                              <div className="flex items-center justify-between mb-3">
-                                <span className="text-sm font-semibold text-gray-700">Progress</span>
-                                <span className={`text-lg font-bold ${completionPct === 100 ? 'text-green-600' : 'text-amber-600'}`}>
-                                  {completionPct}%
-                                </span>
-                              </div>
-                              
-                              <div className="w-full bg-gray-200 rounded-full h-3 mb-4 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all duration-500 ${
-                                    completionPct === 100 ? 'bg-green-500' : 'bg-amber-400'
-                                  }`}
-                                  style={{ width: `${completionPct}%` }}
-                                ></div>
-                              </div>
-
-                              <div className="flex gap-2 mb-4">
-                                {[25, 50, 75, 100].map((pct) => (
-                                  <button
-                                    key={pct}
-                                    onClick={() => handleCourseProgress(course._id, pct, pct === 100)}
-                                    disabled={updatingCourse === course._id}
-                                    className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all ${
-                                      completionPct === pct
-                                        ? 'bg-amber-500 text-white shadow-md scale-105'
-                                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                                    } disabled:opacity-50`}
-                                  >
-                                    {pct}%
-                                  </button>
-                                ))}
-                              </div>
-
-                              <button
-                                onClick={() => handleCourseProgress(course._id, isCompleted ? 0 : 100, !isCompleted)}
-                                disabled={updatingCourse === course._id}
-                                className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${
-                                  isCompleted
-                                    ? 'bg-green-500 text-white hover:bg-green-600'
-                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                                } disabled:opacity-50`}
-                              >
-                                {isCompleted ? <><CheckCircle2 size={20} /> Done!</> : <><Circle size={20} /> Mark Complete</>}
-                              </button>
-                            </div>
-
-                            {/* Link section */}
-                            <div className="px-6 py-4 bg-gray-50 border-t border-gray-100">
-                              <p className="text-sm text-gray-600 mb-4 line-clamp-2">{course.description}</p>
-                              
-                              {/* New: Certifications and Target Companies */}
-                              {(course.certifications?.length > 0 || course.targetCompanies?.length > 0) && (
-                                <div className="mb-4 p-4 bg-white rounded-xl border border-gray-100 space-y-3">
-                                  {course.certifications?.length > 0 && (
-                                    <div>
-                                      <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">Recommended Certifications</h5>
-                                      <div className="space-y-1">
-                                        {course.certifications.map((cert) => (
-                                          <a 
-                                            key={cert._id || cert.link || cert.name}
-                                            href={cert.link || undefined}
-                                            target={cert.link ? '_blank' : undefined}
-                                            rel="noreferrer"
-                                            className="flex items-center justify-between text-xs font-semibold text-primary hover:underline"
-                                          >
-                                            <span>• {cert.name}{cert.issuer ? ` • ${cert.issuer}` : ''}{cert.level ? ` • ${cert.level}` : ''}{cert.fee ? ` • ${cert.fee}` : ''}</span>
-                                            <span className="flex items-center gap-2">
-                                              <span className={`px-2 py-0.5 rounded-full text-[10px] ${cert.type === 'Paid' ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>
-                                                {cert.type}
-                                              </span>
-                                              {cert.type === 'Paid' && cert.amount !== undefined && cert.amount !== null && (
-                                                <span className="text-[10px] font-bold text-amber-700 flex items-center gap-1"><DollarSign size={10} />{cert.amount}</span>
-                                              )}
-                                              <span className={`text-[10px] ${cert.isVerified ? 'text-emerald-700' : 'text-stone-500'}`}>{cert.isVerified ? 'Verified' : 'Unverified'}</span>
-                                            </span>
-                                          </a>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                                  {course.targetCompanies?.length > 0 && (
-                                    <div>
-                                      <h5 className="text-xs font-bold text-gray-500 uppercase mb-2">Companies Asking for this</h5>
-                                      <div className="flex flex-wrap gap-2">
-                                        {course.targetCompanies.map((company) => (
-                                          <span key={company} className="px-2 py-1 bg-gray-100 text-gray-600 rounded text-[10px] font-bold">
-                                            {company}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-
-                              <a
-                                href={course.link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="w-full py-3 bg-primary text-white rounded-lg font-bold flex items-center justify-center gap-2 hover:bg-secondary transition shadow-md"
-                              >
-                                Go to Course <ExternalLink size={18} />
-                              </a>
-                            </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-
-        {/* Sidebar: Jobs & Analytics */}
-        <div className="space-y-8">
-          {/* Overall Progress */}
-          <section className="bg-gradient-to-br from-orange-50 to-amber-50 rounded-3xl p-8 border-2 border-primary/20">
-            <h3 className="text-2xl font-bold mb-6 flex items-center gap-2 text-primary">
-              <Zap size={28} /> Your Progress
-            </h3>
-            
-            <div className="space-y-6">
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-sm font-bold text-gray-700">Overall Completion</span>
-                  <span className="text-2xl font-extrabold text-primary">
-                    {Math.round(
-                      (user?.courseProgress?.reduce((sum, cp) => sum + (cp.completionPercentage || 0), 0) || 0) / 
-                      Math.max(user?.courseProgress?.length || 1, 1)
-                    )}%
-                  </span>
-                </div>
-                <div className="w-full bg-white rounded-full h-4 overflow-hidden border border-primary/20">
-                  <div
-                    className="h-full bg-gradient-to-r from-primary to-secondary transition-all duration-500"
-                    style={{
-                      width: `${Math.round(
-                        (user?.courseProgress?.reduce((sum, cp) => sum + (cp.completionPercentage || 0), 0) || 0) / 
-                        Math.max(user?.courseProgress?.length || 1, 1)
-                      )}%`
-                    }}
-                  ></div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white rounded-xl p-4 border border-green-200">
-                  <div className="text-2xl font-bold text-green-600">
-                    {user?.courseProgress?.filter(cp => cp.isCompleted)?.length || 0}
-                  </div>
-                  <div className="text-xs text-gray-600 font-semibold">Completed Courses</div>
-                </div>
-                <div className="bg-white rounded-xl p-4 border border-blue-200">
-                  <div className="text-2xl font-bold text-blue-600">
-                    {role?.courses?.length || 0}
-                  </div>
-                  <div className="text-xs text-gray-600 font-semibold">Total Courses</div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Job Market Trends */}
-          <section className="bg-gray-900 text-white rounded-3xl p-8 shadow-xl">
-            <h3 className="text-2xl font-bold mb-6 flex items-center gap-2">
-              <Building2 size={28} className="text-yellow-400" /> Job Market
-            </h3>
-            <div className="space-y-4">
-              {(role.jobs || []).slice(0, 3).map((job) => (
-                <div key={job._id || `${job.company}-${job.title}`} className="border-b border-gray-700 pb-4 last:border-0 last:pb-0">
-                  <div className="font-bold text-lg text-white mb-1">{job.company}</div>
-                  <div className="text-sm text-gray-400 mb-2">{job.location}</div>
-                  <div className="flex items-center gap-2 bg-gray-800 px-3 py-2 rounded-lg">
-                    <DollarSign size={18} className="text-green-400" />
-                    <span className="font-bold text-green-400">{job.salaryRange || job.salary || 'Salary not listed'}</span>
-                  </div>
-                </div>
+          <h1 className="mt-3 max-w-4xl text-balance font-display text-[2.4rem] font-semibold leading-[1.02] tracking-tight text-ink sm:text-[3.2rem]">
+            {role.title}
+          </h1>
+          {role.description ? (
+            <p className="mt-4 max-w-3xl text-pretty text-[0.98rem] leading-relaxed text-muted sm:text-base">
+              {role.description}
+            </p>
+          ) : null}
+          {skills.length > 0 ? (
+            <div className="mt-5 flex flex-wrap gap-1.5">
+              {skills.map((skill) => (
+                <Badge key={skill} tone="neutral">
+                  {skill}
+                </Badge>
               ))}
             </div>
-          </section>
+          ) : null}
 
-          {/* Tips Card */}
-          <section className="bg-amber-50 rounded-3xl p-6 border-2 border-amber-200">
-            <div className="flex gap-4">
-              <AlertCircle className="text-amber-600 flex-shrink-0" size={24} />
-              <div>
-                <h4 className="font-bold text-amber-900 mb-2">Pro Tip</h4>
-                <p className="text-sm text-amber-800">
-                  Complete courses progressively. Start with free resources, then invest in paid courses for deeper knowledge.
+          <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-6 sm:grid-cols-4">
+            {[
+              { label: 'Required skills', value: skills.length },
+              { label: 'Mapped courses', value: courses.length },
+              { label: 'Certifications', value: certifications.length },
+              { label: 'Related jobs', value: jobs.length },
+            ].map((fact) => (
+              <div key={fact.label}>
+                <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">{fact.label}</dt>
+                <dd className="mt-1.5 font-display text-2xl font-semibold leading-none text-ink tabular">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </header>
+
+        {statusMessage ? (
+          <Alert tone={statusMessage.type} onDismiss={() => setStatusMessage(null)} className="mt-6">
+            {statusMessage.text}
+          </Alert>
+        ) : null}
+
+        <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="min-w-0 space-y-14">
+            {/* Required skills */}
+            <section aria-labelledby="skills-heading">
+              <div className="flex items-baseline justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">What the role expects</p>
+                  <h2
+                    id="skills-heading"
+                    className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
+                  >
+                    Required skills
+                  </h2>
+                </div>
+                <span className="text-xs text-faint">{skills.length} total</span>
+              </div>
+
+              {skills.length === 0 ? (
+                <EmptyState
+                  className="mt-5"
+                  icon={Target}
+                  title="No skills listed"
+                  description="This role has no skills mapped in the catalogue yet."
+                />
+              ) : (
+                <ol className="mt-5 divide-y divide-line border-y border-line">
+                  {skills.map((skill, index) => {
+                    const skillCourses = courses.filter((course) => course.skill === skill);
+                    return (
+                      <li key={skill} className="flex items-baseline gap-4 py-4">
+                        <span className="w-6 shrink-0 font-display text-sm text-faint tabular">
+                          {String(index + 1).padStart(2, '0')}
+                        </span>
+                        <span className="min-w-0 flex-1 text-[0.95rem] font-medium text-ink">{skill}</span>
+                        <span className="shrink-0 text-[11px] text-faint">
+                          {skillCourses.length} {skillCourses.length === 1 ? 'course' : 'courses'}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+
+            {/* Learning roadmap */}
+            <section aria-labelledby="learning-heading">
+              <div className="flex items-baseline justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Learning</p>
+                  <h2
+                    id="learning-heading"
+                    className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
+                  >
+                    Courses for this role
+                  </h2>
+                </div>
+                <span className="text-xs text-faint">
+                  {completedRoleCourses} of {courses.length} completed
+                </span>
+              </div>
+
+              {courses.length === 0 ? (
+                <EmptyState
+                  className="mt-5"
+                  icon={BookCheck}
+                  title="No courses mapped yet"
+                  description="Courses for this role have not been added to the catalogue yet."
+                />
+              ) : (
+                <div className="mt-5 space-y-10">
+                  {skills.map((skill) => {
+                    const skillCourses = courses.filter((course) => course.skill === skill);
+                    if (skillCourses.length === 0) return null;
+                    return (
+                      <div key={skill}>
+                        <div className="flex items-center gap-3">
+                          <span className="h-4 w-1 rounded-full bg-ember" aria-hidden="true" />
+                          <h3 className="font-display text-xl font-semibold leading-snug text-ink">{skill}</h3>
+                          <span className="text-[11px] text-faint">{skillCourses.length} courses</span>
+                        </div>
+                        <ul className="mt-2 divide-y divide-line border-b border-line">
+                          {skillCourses.map((course) => renderCourse(course))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+
+                  {uncategorized.length > 0 ? (
+                    <div>
+                      <div className="flex items-center gap-3">
+                        <span className="h-4 w-1 rounded-full bg-brass-400" aria-hidden="true" />
+                        <h3 className="font-display text-xl font-semibold leading-snug text-ink">Supplementary learning</h3>
+                        <span className="text-[11px] text-faint">{uncategorized.length} courses</span>
+                      </div>
+                      <ul className="mt-2 divide-y divide-line border-b border-line">
+                        {uncategorized.map((course) => renderCourse(course))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              {skills.map((skill) => {
+                const skillCourses = courses.filter((course) => course.skill === skill);
+                if (skillCourses.length > 0) return null;
+                return (
+                  <p key={skill} className="mt-3 text-xs text-faint">
+                    No courses are mapped to {skill} yet.
+                  </p>
+                );
+              })}
+            </section>
+
+            {/* Certifications */}
+            <section aria-labelledby="certifications-heading">
+              <div className="flex items-baseline justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Credentials</p>
+                  <h2
+                    id="certifications-heading"
+                    className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
+                  >
+                    Certifications
+                  </h2>
+                </div>
+                <Award size={18} className="text-brass" aria-hidden="true" />
+              </div>
+
+              {certifications.length === 0 ? (
+                <EmptyState
+                  className="mt-5"
+                  icon={Award}
+                  title="No certifications listed"
+                  description="No certifications are attached to this role in the catalogue."
+                />
+              ) : (
+                <ul className="mt-5 divide-y divide-line border-y border-line">
+                  {certifications.map((certification) => {
+                    const certUrl = certification.officialUrl || certification.examUrl;
+                    return (
+                      <li key={certification._id} className="grid gap-3 py-5 sm:grid-cols-[1fr_auto] sm:items-start">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-lg font-semibold leading-snug text-ink">
+                            {certification.name}
+                          </h3>
+                          <p className="mt-1 text-[11px] text-faint">
+                            {certification.issuer || 'Issuer not listed'}
+                            {certification.difficulty ? ` · ${certification.difficulty}` : ''}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <Badge
+                              tone={certification.verificationStatus === 'verified' ? 'success' : 'neutral'}
+                            >
+                              {certification.verificationStatus === 'verified' ? 'Verified source' : 'Unverified listing'}
+                            </Badge>
+                            {certification.amount != null ? (
+                              <Badge tone="warning">
+                                {certification.amount} {certification.currency || ''}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </div>
+                        {certUrl ? (
+                          <a
+                            href={certUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 self-start text-xs font-medium text-forest underline-offset-4 hover:underline"
+                          >
+                            Credential details <ExternalLink size={12} aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Related jobs */}
+            <section aria-labelledby="jobs-heading">
+              <div className="flex items-baseline justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Opportunities</p>
+                  <h2
+                    id="jobs-heading"
+                    className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
+                  >
+                    Related jobs
+                  </h2>
+                </div>
+                <Briefcase size={18} className="text-forest" aria-hidden="true" />
+              </div>
+
+              {jobs.length === 0 ? (
+                <EmptyState
+                  className="mt-5"
+                  icon={Briefcase}
+                  title="No related jobs right now"
+                  description="No open jobs are linked to this role in the catalogue. New openings appear here automatically."
+                  action={
+                    <Button as={Link} to="/search" variant="secondary" size="sm" icon={ArrowRight}>
+                      Search all opportunities
+                    </Button>
+                  }
+                />
+              ) : (
+                <>
+                  <ul className="mt-5 divide-y divide-line border-y border-line">
+                    {jobs.map((job) => (
+                      <li key={job._id || `${job.company}-${job.title}`} className="grid gap-3 py-5 sm:grid-cols-[1fr_auto] sm:items-start">
+                        <div className="min-w-0">
+                          <h3 className="text-[0.95rem] font-medium leading-snug text-ink">{job.title || job.company}</h3>
+                          <p className="mt-0.5 text-[11px] text-faint">
+                            {[job.company, job.location].filter(Boolean).join(' · ') || 'Company not listed'}
+                          </p>
+                          <div className="mt-2">
+                            <Badge tone="success">{salaryRangeLabel(job)}</Badge>
+                          </div>
+                        </div>
+                        {job.link ? (
+                          <a
+                            href={job.link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 self-start text-xs font-medium text-forest underline-offset-4 hover:underline"
+                          >
+                            View listing <ExternalLink size={12} aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <Button as={Link} to="/search" variant="secondary" size="sm" className="mt-5" icon={Briefcase}>
+                    Search all opportunities
+                  </Button>
+                </>
+              )}
+            </section>
+          </div>
+
+          {/* Sidebar */}
+          <aside className="space-y-6">
+            <div className="lg:sticky lg:top-24 lg:space-y-6">
+              <div className="rounded-card border border-line bg-panel p-5 shadow-soft">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-lg font-semibold text-ink">Your progress</h2>
+                  <Target size={16} className="text-forest" aria-hidden="true" />
+                </div>
+                <div className="mt-4">
+                  <div className="flex items-end justify-between gap-3">
+                    <span className="text-xs text-muted">Across all started courses</span>
+                    <span className="tabular font-display text-2xl font-semibold leading-none text-forest">
+                      {totalProgress}%
+                    </span>
+                  </div>
+                  <ProgressBar value={totalProgress} className="mt-3" label="Overall course completion" />
+                </div>
+                <dl className="mt-5 space-y-2.5 border-t border-line pt-4 text-[13px]">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted">Completed courses</dt>
+                    <dd className="tabular font-medium text-ink">{completedCourses}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted">Courses in this role</dt>
+                    <dd className="tabular font-medium text-ink">{courses.length}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted">Skills required</dt>
+                    <dd className="tabular font-medium text-ink">{skills.length}</dd>
+                  </div>
+                </dl>
+                <p className="mt-4 text-[11px] leading-relaxed text-faint">
+                  Progress changes save immediately. Use a percentage button or mark the course complete.
                 </p>
               </div>
+
+              <div className="rounded-card border border-line bg-raised p-5">
+                <h3 className="font-display text-base font-semibold text-ink">Next in this role</h3>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+                  Move to your profile to add skill levels, or open the catalogue to compare other roles.
+                </p>
+                <div className="mt-4 flex flex-col gap-2">
+                  <Button as={Link} to="/profile?tab=profile" variant="secondary" size="sm" icon={Target}>
+                    Update skills
+                  </Button>
+                  <Button as={Link} to="/search" variant="ghost" size="sm" icon={ArrowRight} className="flex-row-reverse">
+                    Explore catalogue
+                  </Button>
+                </div>
+              </div>
             </div>
-          </section>
+          </aside>
         </div>
       </div>
-    </div>
+    </PageTransition>
   );
 };
 

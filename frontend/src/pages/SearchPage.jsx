@@ -1,321 +1,719 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  CheckCircle2,
+  ChevronDown,
+  ExternalLink,
+  MapPin,
+  Play,
+  Plus,
+  Search,
+  Target,
+  Users,
+  X,
+} from 'lucide-react';
 import API from '../api/axios';
-import { Search, BookOpen, Briefcase, Users, X, ExternalLink, Plus } from 'lucide-react';
-import { courseRoleLabel, courseRolePath, jobRoleLabel, roleContextLabel, salaryRangeLabel } from './searchResultUtils';
+import JobMatchDisplay from '../components/JobMatchDisplay';
+import PageTransition from '../components/PageTransition';
+import { Alert, Badge, Button, EmptyState, Skeleton } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { cx, friendlyError } from '../lib/styles';
+import {
+  courseRoleLabel,
+  courseRolePath,
+  jobRoleLabel,
+  roleContextLabel,
+  salaryRangeLabel,
+} from './searchResultUtils';
+
+const emptyResults = { courses: [], jobs: [], roles: [], streams: [] };
+
+const tabs = [
+  { key: 'all', label: 'Everything', icon: Search },
+  { key: 'courses', label: 'Courses', icon: BookOpen },
+  { key: 'jobs', label: 'Jobs', icon: Briefcase },
+  { key: 'roles', label: 'Roles', icon: Users },
+];
+
+const SearchSkeleton = () => (
+  <div className="space-y-4" aria-label="Searching">
+    {[0, 1, 2, 3].map((item) => (
+      <div key={item} className="space-y-3 border-t border-line pt-5">
+        <Skeleton className="h-5 w-1/3" />
+        <Skeleton className="h-3 w-2/3" />
+        <Skeleton className="h-3 w-1/2" />
+      </div>
+    ))}
+  </div>
+);
+
+const loadedJobCountMessage = (total, visible) =>
+  total > 0 && visible !== total ? (
+    <p className="text-[11px] text-faint">
+      Showing {visible} of {total} matching openings
+    </p>
+  ) : null;
 
 const SearchPage = () => {
+  const { user } = useAuth();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState({
-    courses: [],
-    jobs: [],
-    roles: [],
-    streams: []
-  });
+  const [results, setResults] = useState(emptyResults);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('all');
+  const [locationFilter, setLocationFilter] = useState('all');
+  const [expandedJob, setExpandedJob] = useState(null);
   const [applyingTo, setApplyingTo] = useState(null);
-  const navigate = useNavigate();
+  const [appliedJobs, setAppliedJobs] = useState({});
+  const [applyMessage, setApplyMessage] = useState(null);
+  const requestId = useRef(0);
 
-  const searchData = async (searchQuery) => {
-    if (!searchQuery.trim()) {
-      setResults({ courses: [], jobs: [], roles: [], streams: [] });
+  const searchData = useCallback(async (searchQuery) => {
+    const trimmed = searchQuery.trim();
+    const currentRequest = requestId.current + 1;
+    requestId.current = currentRequest;
+
+    if (trimmed.length < 2) {
+      setResults(emptyResults);
+      setLoading(false);
+      setError('');
       return;
     }
 
     setLoading(true);
+    setError('');
     try {
-      const { data } = await API.get(`/user/search?q=${encodeURIComponent(searchQuery)}`);
-      setResults(data.data);
-    } catch (error) {
-      console.error('Search error:', error);
+      const { data } = await API.get(`/user/search?q=${encodeURIComponent(trimmed)}`);
+      if (requestId.current !== currentRequest) return;
+      const payload = data?.data || {};
+      setResults({
+        courses: payload.courses || [],
+        jobs: payload.jobs || [],
+        roles: payload.roles || [],
+        streams: payload.streams || [],
+      });
+    } catch (err) {
+      if (requestId.current !== currentRequest) return;
+      setError(friendlyError(err, 'Search is unavailable right now. Please try again.'));
     } finally {
-      setLoading(false);
+      if (requestId.current === currentRequest) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const debounceTimer = setTimeout(() => {
       void searchData(query);
     }, 300);
-
     return () => clearTimeout(debounceTimer);
+  }, [query, searchData]);
+
+  useEffect(() => {
+    setExpandedJob(null);
+    setLocationFilter('all');
   }, [query]);
 
   const clearSearch = () => {
+    requestId.current += 1;
     setQuery('');
-    setResults({ courses: [], jobs: [], roles: [], streams: [] });
+    setResults(emptyResults);
+    setError('');
+    setLoading(false);
+    setExpandedJob(null);
+    setLocationFilter('all');
   };
 
-  const handleApply = async (jobId) => {
-    setApplyingTo(jobId);
+  const handleApply = async (job) => {
+    setApplyingTo(job._id);
+    setApplyMessage(null);
     try {
-      await API.post('/user/jobs/apply', { jobId });
-      alert('Application submitted successfully!');
-      // Optionally refresh search results or navigate to applications
-    } catch (error) {
-      console.error('Error applying for job:', error);
-      alert(error.response?.data?.message || 'Failed to apply for job');
+      await API.post('/user/jobs/apply', { jobId: job._id });
+      setAppliedJobs((prev) => ({ ...prev, [job._id]: true }));
+      setApplyMessage({
+        type: 'success',
+        text: `Application submitted for ${job.title}${job.company ? ` at ${job.company}` : ''}.`,
+        jobId: job._id,
+      });
+    } catch (err) {
+      setApplyMessage({
+        type: 'error',
+        text: friendlyError(err, 'Failed to apply for this job. Please try again.'),
+        jobId: job._id,
+      });
     } finally {
       setApplyingTo(null);
     }
   };
 
-  const getFilteredResults = () => {
-    if (activeTab === 'all') return results;
-    return { [activeTab]: results[activeTab] || [], total: results[activeTab]?.length || 0 };
+  const jobLocations = useMemo(() => {
+    const unique = new Set();
+    for (const job of results.jobs) {
+      if (job.location) unique.add(job.location);
+    }
+    return [...unique].sort((a, b) => a.localeCompare(b));
+  }, [results.jobs]);
+
+  const filteredJobs = useMemo(
+    () =>
+      locationFilter === 'all'
+        ? results.jobs
+        : results.jobs.filter((job) => job.location === locationFilter),
+    [results.jobs, locationFilter]
+  );
+
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+  const canSearch = trimmedQuery.length >= 2;
+
+  const visibleCounts = {
+    courses: results.courses.length,
+    jobs: filteredJobs.length,
+    roles: results.roles.length,
   };
 
-  const renderCourseTitle = (course) => {
-    const rolePath = courseRolePath(course);
-    if (rolePath) {
-      return <button type="button" onClick={() => navigate(rolePath)} className="text-left">{course.title}</button>;
-    }
-    if (course.link) {
-      return <a href={course.link} target="_blank" rel="noopener noreferrer" className="text-left">{course.title} <ExternalLink className="inline h-3 w-3" /></a>;
-    }
-    return course.title;
-  };
+  const showCourses = activeTab === 'all' || activeTab === 'courses';
+  const showJobs = activeTab === 'all' || activeTab === 'jobs';
+  const showRoles = activeTab === 'all' || activeTab === 'roles';
 
-  const filteredResults = getFilteredResults();
+  const noResults =
+    !loading &&
+    !error &&
+    canSearch &&
+    visibleCounts.courses === 0 &&
+    visibleCounts.jobs === 0 &&
+    visibleCounts.roles === 0;
+
+  const totalVisible = visibleCounts.courses + visibleCounts.jobs + visibleCounts.roles;
 
   return (
-    <div className="min-h-screen bg-cream dark:bg-slate-950 dark:text-slate-100">
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        {/* Search Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-4">
-            Search OneEdu
+    <PageTransition>
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <header className="max-w-2xl">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-forest">Explore</p>
+          <h1 className="mt-3 font-display text-[2.2rem] font-semibold leading-[1.05] tracking-tight text-ink sm:text-[2.7rem]">
+            Search the OneEdu catalogue.
           </h1>
-          <div className="relative max-w-2xl mx-auto">
-            <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-            <input
-              type="text"
-              placeholder="Search for courses, jobs, roles, streams..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-full pl-12 pr-12 py-4 text-lg border border-gray-300 dark:border-slate-700 rounded-2xl focus:ring-2 focus:ring-primary focus:border-transparent bg-white dark:bg-slate-800 text-gray-900 dark:text-white"
-            />
-            {query && (
-              <button
-                onClick={clearSearch}
-                className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
-          </div>
+          <p className="mt-3 text-pretty text-sm leading-relaxed text-muted sm:text-base">
+            Roles, courses and openings from the live catalogue. Search by job title, skill, company or provider.
+          </p>
+        </header>
+
+        <div className="relative mt-8 max-w-3xl">
+          <Search
+            size={19}
+            className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint"
+            aria-hidden="true"
+          />
+          <label htmlFor="oneedu-search" className="sr-only">
+            Search courses, jobs and roles
+          </label>
+          <input
+            id="oneedu-search"
+            type="text"
+            placeholder="Search roles, skills, companies or providers…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            autoComplete="off"
+            className="h-14 w-full rounded-xl border border-line bg-panel py-3.5 pl-11 pr-11 text-base text-ink shadow-soft placeholder:text-faint transition-colors focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/15"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={clearSearch}
+              className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-faint transition-colors hover:bg-ink/[0.05] hover:text-ink"
+              aria-label="Clear search"
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
 
-        {/* Search Tabs */}
-        {query && (
-          <div className="flex justify-center mb-8">
-            <div className="bg-white dark:bg-slate-800 rounded-xl p-1 shadow-sm border border-gray-200 dark:border-slate-700">
-              {[
-                { key: 'all', label: 'All', icon: Search },
-                { key: 'courses', label: 'Courses', icon: BookOpen },
-                { key: 'jobs', label: 'Jobs', icon: Briefcase },
-                { key: 'roles', label: 'Roles', icon: Users },
-              ].map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  onClick={() => setActiveTab(key)}
-                  className={`px-6 py-3 rounded-lg font-medium transition-all flex items-center gap-2 ${
-                    activeTab === key
-                      ? 'bg-primary text-white shadow-sm'
-                      : 'text-gray-600 dark:text-slate-400 hover:text-gray-900 dark:hover:text-white'
-                  }`}
+        {applyMessage ? (
+          <Alert tone={applyMessage.type} onDismiss={() => setApplyMessage(null)} className="mt-6">
+            {applyMessage.text}{' '}
+            {applyMessage.type === 'success' ? (
+              <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                <Link
+                  to="/applications"
+                  className="inline-flex items-center gap-1 font-medium underline underline-offset-4 hover:text-ink"
                 >
-                  <Icon className="w-4 h-4" />
-                  {label}
-                  {key !== 'all' && results[key] && (
-                    <span className="bg-gray-100 dark:bg-slate-700 text-xs px-2 py-1 rounded-full">
-                      {results[key].length}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+                  View applications <ArrowRight size={12} aria-hidden="true" />
+                </Link>
+                <Link to="/resume" className="inline-flex items-center gap-1 font-medium underline underline-offset-4 hover:text-ink">
+                  Update resume
+                </Link>
+              </span>
+            ) : null}
+          </Alert>
+        ) : null}
 
-        {/* Search Results */}
-        {loading && (
-          <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto"></div>
-            <p className="text-gray-600 dark:text-slate-400 mt-4">Searching...</p>
+        {error ? (
+          <Alert tone="error" onDismiss={() => setError('')} className="mt-6">
+            {error}{' '}
+            <button
+              type="button"
+              onClick={() => void searchData(query)}
+              className="font-medium underline underline-offset-4 hover:text-ink"
+            >
+              Try again
+            </button>
+          </Alert>
+        ) : null}
+
+        {hasQuery && trimmedQuery.length === 1 ? (
+          <p className="mt-5 text-sm text-faint">Keep typing — search needs at least two characters.</p>
+        ) : null}
+
+        {canSearch ? (
+          <div className="mt-8 flex flex-col gap-3 border-b border-line pb-0 sm:flex-row sm:items-end sm:justify-between">
+            <div role="tablist" aria-label="Search result types" className="flex max-w-full gap-5 overflow-x-auto">
+              {tabs.map(({ key, label, icon: Icon }) => {
+                const count =
+                  key === 'all'
+                    ? totalVisible
+                    : key === 'jobs'
+                      ? filteredJobs.length
+                      : results[key]?.length || 0;
+                const isActive = activeTab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(key)}
+                    className={cx(
+                      'inline-flex shrink-0 items-center gap-2 border-b-2 pb-3 text-[13px] font-medium transition-colors',
+                      isActive
+                        ? 'border-forest text-forest'
+                        : 'border-transparent text-muted hover:border-line hover:text-ink'
+                    )}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    {label}
+                    <span className={cx('tabular text-[11px]', isActive ? 'text-forest' : 'text-faint')}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {results.streams.length > 0 ? (
+              <p className="pb-3 text-[11px] text-faint">
+                Branch matches:{' '}
+                <span className="text-muted">{results.streams.map((stream) => stream.name).join(', ')}</span>
+              </p>
+            ) : null}
           </div>
-        )}
-        {!loading && query && (
-          <div className="space-y-8">
+        ) : null}
+
+        {loading ? (
+          <div className="mt-8">
+            <SearchSkeleton />
+          </div>
+        ) : !canSearch && !error ? (
+          <div className="mt-8">
+            <EmptyState
+              icon={Search}
+              title="Start with a role, skill or company"
+              description="For example, try “machine learning”, “cyber security”, “data analyst” or a company name."
+            />
+          </div>
+        ) : !error && noResults ? (
+          <div className="mt-8">
+            <EmptyState
+              icon={Search}
+              title="No results found"
+              description={`Nothing matched “${trimmedQuery}”. Try a different skill, role title, company or provider.`}
+              action={
+                <Button variant="secondary" size="sm" onClick={clearSearch}>
+                  Clear search
+                </Button>
+              }
+            />
+          </div>
+        ) : !error ? (
+          <div className="mt-10 space-y-14">
             {/* Courses */}
-            {(activeTab === 'all' || activeTab === 'courses') && filteredResults.courses?.length > 0 && (
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-                  <BookOpen className="w-6 h-6 text-primary" />
-                  Courses ({filteredResults.courses.length})
-                </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredResults.courses.map((course) => (
-                    <div
-                      key={course._id}
-                      className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-all group"
+            {showCourses && results.courses.length > 0 ? (
+              <section aria-labelledby="search-courses-heading">
+                <div className="flex items-baseline justify-between gap-4">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Learning</p>
+                    <h2
+                      id="search-courses-heading"
+                      className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
                     >
-                      <div className="flex items-start justify-between mb-3">
-                        <h3 className="font-bold text-gray-900 dark:text-white group-hover:text-primary transition">
-                          {renderCourseTitle(course)}
-                        </h3>
-                        <span className={`text-xs font-bold px-2 py-1 rounded-full ${
-                          course.type === 'Paid' ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'
-                        }`}>
-                          {course.type}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-600 dark:text-slate-400 mb-2">
-                        {course.provider} • {course.duration}
-                      </p>
-                      <p className="text-sm text-gray-500 dark:text-slate-500">
-                        Role: {courseRoleLabel(course)}
-                      </p>
-                    </div>
-                  ))}
+                      Courses <span className="text-base font-normal text-faint">({results.courses.length})</span>
+                    </h2>
+                  </div>
+                  <Link
+                    to="/profile?tab=progress"
+                    className="hidden text-xs font-medium text-forest underline-offset-4 hover:underline sm:inline"
+                  >
+                    View course progress
+                  </Link>
                 </div>
-              </div>
-            )}
+
+                <ul className="mt-4 divide-y divide-line border-y border-line">
+                  {results.courses.map((course) => {
+                    const rolePath = courseRolePath(course);
+                    const courseProgress = (user?.courseProgress || []).find(
+                      (item) => String(item.course?._id || item.course || '') === String(course._id)
+                    );
+                    const learnLabel = courseProgress?.isCompleted
+                      ? 'Review course'
+                      : courseProgress
+                        ? 'Continue learning'
+                        : 'Start learning';
+                    const learnPath = `/learn/${course._id}?q=${encodeURIComponent(query.trim())}`;
+                    const titleContent = (
+                      <>
+                        <span className="break-words">{course.title}</span>
+                        {!rolePath && course.link ? (
+                          <ExternalLink size={13} className="ml-1.5 inline shrink-0 text-faint" aria-hidden="true" />
+                        ) : null}
+                      </>
+                    );
+                    return (
+                      <li key={course._id} className="grid gap-4 py-5 sm:grid-cols-[1fr_auto] sm:items-start">
+                        <div className="min-w-0">
+                          <h3 className="font-display text-lg font-semibold leading-snug text-ink">
+                            {rolePath ? (
+                              <Link to={rolePath} className="transition-colors hover:text-forest">
+                                {titleContent}
+                              </Link>
+                            ) : course.link ? (
+                              <a
+                                href={course.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="transition-colors hover:text-forest"
+                              >
+                                {titleContent}
+                              </a>
+                            ) : (
+                              titleContent
+                            )}
+                          </h3>
+                          {course.description ? (
+                            <p className="mt-1.5 line-clamp-2 max-w-2xl text-pretty text-[13px] leading-relaxed text-muted">
+                              {course.description}
+                            </p>
+                          ) : null}
+                          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+                            <span>{course.provider || 'Provider not listed'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{course.duration || course.durationLabel || 'Self-paced'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Role: {courseRoleLabel(course)}</span>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end">
+                          <Badge tone={course.type === 'Paid' ? 'warning' : 'success'}>
+                            {course.type || 'Free'}
+                          </Badge>
+                          {course.videoLinks?.length > 0 || course.link ? (
+                            <Link
+                              to={learnPath}
+                              state={{ course }}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-forest underline-offset-4 hover:underline"
+                            >
+                              <Play size={11} aria-hidden="true" /> {learnLabel}
+                            </Link>
+                          ) : null}
+                          {rolePath ? (
+                            <Link
+                              to={rolePath}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-forest underline-offset-4 hover:underline"
+                            >
+                              Roadmap <ArrowRight size={12} aria-hidden="true" />
+                            </Link>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
 
             {/* Jobs */}
-            {(activeTab === 'all' || activeTab === 'jobs') && filteredResults.jobs?.length > 0 && (
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-                  <Briefcase className="w-6 h-6 text-primary" />
-                  Jobs ({filteredResults.jobs.length})
-                </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {filteredResults.jobs.map((job) => (
-                    <div
-                      key={job._id}
-                      className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-all"
+            {showJobs ? (
+              <section aria-labelledby="search-jobs-heading">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Opportunities</p>
+                    <h2
+                      id="search-jobs-heading"
+                      className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
                     >
-                      <div className="flex items-start justify-between mb-3">
-                        <div>
-                          <h3 className="font-bold text-gray-900 dark:text-white text-lg">
-                            {job.title}
-                          </h3>
-                          <p className="text-primary font-medium">{job.company}</p>
-                        </div>
-                        <span className="text-xs font-bold px-2 py-1 rounded-full bg-blue-100 text-blue-700">
-                          {job.location}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-600 dark:text-slate-400 mb-3">
-                        Role: {jobRoleLabel(job)}
-                      </p>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-green-600">{salaryRangeLabel(job)}</span>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleApply(job._id);
-                            }}
-                            disabled={applyingTo === job._id}
-                            className="bg-green-600 text-white px-3 py-1 rounded text-sm hover:bg-green-700 transition flex items-center gap-1 disabled:opacity-50"
-                          >
-                            {applyingTo === job._id ? (
-                              <div className="animate-spin rounded-full h-3 w-3 border border-white border-t-transparent"></div>
-                            ) : (
-                              <Plus className="w-3 h-3" />
-                            )}
-                            Apply
-                          </button>
-                          {job.link && (
-                            <a
-                              href={job.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary hover:text-secondary transition"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                      Jobs <span className="text-base font-normal text-faint">({filteredJobs.length})</span>
+                    </h2>
+                  </div>
+                  {loadedJobCountMessage(results.jobs.length, filteredJobs.length)}
                 </div>
-              </div>
-            )}
+
+                {results.jobs.length === 0 ? (
+                  <EmptyState
+                    className="mt-5"
+                    icon={Briefcase}
+                    title="No jobs matched"
+                    description="Try a broader role title or a skill instead of a full phrase."
+                  />
+                ) : filteredJobs.length === 0 ? (
+                  <EmptyState
+                    className="mt-5"
+                    icon={Briefcase}
+                    title="No jobs at this location"
+                    description="Try clearing the location filter to see all matching jobs."
+                    action={
+                      <Button variant="secondary" size="sm" onClick={() => setLocationFilter('all')}>
+                        Show all locations
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className={cx('mt-5', activeTab === 'jobs' && 'lg:grid lg:grid-cols-[13rem_1fr] lg:gap-10')}>
+                    {activeTab === 'jobs' ? (
+                      <aside className="mb-6 lg:mb-0">
+                        <div className="lg:sticky lg:top-24">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">Location</p>
+                          <div className="mt-3 flex flex-wrap gap-1.5 lg:flex-col lg:gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setLocationFilter('all')}
+                              className={cx(
+                                'rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors',
+                                locationFilter === 'all'
+                                  ? 'bg-forest/[0.08] font-medium text-forest'
+                                  : 'text-muted hover:bg-ink/[0.04] hover:text-ink'
+                              )}
+                            >
+                              All locations ({results.jobs.length})
+                            </button>
+                            {jobLocations.map((location) => (
+                              <button
+                                key={location}
+                                type="button"
+                                onClick={() => setLocationFilter((current) => (current === location ? 'all' : location))}
+                                className={cx(
+                                  'rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors',
+                                  locationFilter === location
+                                    ? 'bg-forest/[0.08] font-medium text-forest'
+                                    : 'text-muted hover:bg-ink/[0.04] hover:text-ink'
+                                )}
+                              >
+                                {location}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="mt-5 border-t border-line pt-4 text-[11px] leading-relaxed text-faint">
+                            Location filters come from the current result set. Apply and match checks stay in this
+                            workspace.
+                          </p>
+                        </div>
+                      </aside>
+                    ) : null}
+
+                    <div className="divide-y divide-line border-y border-line">
+                      {filteredJobs.map((job) => {
+                        const isExpanded = expandedJob === job._id;
+                        const isApplied = Boolean(appliedJobs[job._id]);
+                        const isApplying = applyingTo === job._id;
+                        const jobError = applyMessage?.type === 'error' && applyMessage.jobId === job._id;
+                        return (
+                          <article key={job._id} className="py-6">
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                              <div className="min-w-0">
+                                <h3 className="font-display text-xl font-semibold leading-snug text-ink">{job.title}</h3>
+                                <p className="mt-1 text-[13px] font-medium text-forest">
+                                  {job.company || 'Company not listed'}
+                                </p>
+                                <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-faint">
+                                  {job.location ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      <MapPin size={11} aria-hidden="true" /> {job.location}
+                                    </span>
+                                  ) : null}
+                                  {job.employmentType ? (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>{job.employmentType}</span>
+                                    </>
+                                  ) : null}
+                                  <span aria-hidden="true">·</span>
+                                  <span>Role: {jobRoleLabel(job)}</span>
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                <Badge tone="success">{salaryRangeLabel(job)}</Badge>
+                                {isApplied ? (
+                                  <Badge tone="success" icon={CheckCircle2}>
+                                    Applied
+                                  </Badge>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            {job.description ? (
+                              <p
+                                className={cx(
+                                  'mt-3 max-w-3xl text-pretty text-[13px] leading-relaxed text-muted',
+                                  !isExpanded && 'line-clamp-2'
+                                )}
+                              >
+                                {job.description}
+                              </p>
+                            ) : null}
+
+                            {job.requirements?.length > 0 ? (
+                              <div className="mt-3.5 flex flex-wrap gap-1.5">
+                                {job.requirements.slice(0, isExpanded ? undefined : 5).map((skill) => (
+                                  <Badge key={skill} tone="neutral">
+                                    {skill}
+                                  </Badge>
+                                ))}
+                                {!isExpanded && job.requirements.length > 5 ? (
+                                  <Badge tone="neutral">+{job.requirements.length - 5}</Badge>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            {jobError ? (
+                              <Alert tone="error" className="mt-4">
+                                {applyMessage.text}
+                              </Alert>
+                            ) : null}
+
+                            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                loading={isApplying}
+                                disabled={isApplying || isApplied}
+                                icon={isApplied ? CheckCircle2 : Plus}
+                                onClick={() => void handleApply(job)}
+                              >
+                                {isApplied ? 'Applied' : isApplying ? 'Applying…' : 'Apply'}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                icon={Target}
+                                onClick={() => setExpandedJob(isExpanded ? null : job._id)}
+                                aria-expanded={isExpanded}
+                                aria-controls={`job-details-${job._id}`}
+                              >
+                                {isExpanded ? 'Hide match details' : 'Check match'}
+                                <ChevronDown
+                                  size={14}
+                                  aria-hidden="true"
+                                  className={cx('transition-transform duration-200', isExpanded && 'rotate-180')}
+                                />
+                              </Button>
+                              {job.link ? (
+                                <a
+                                  href={job.link}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-ink/[0.04] hover:text-ink"
+                                >
+                                  Original listing <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                              ) : null}
+                              <Link
+                                to="/resume"
+                                className="text-xs font-medium text-faint underline-offset-4 transition-colors hover:text-ink hover:underline sm:ml-auto"
+                              >
+                                Prepare resume
+                              </Link>
+                            </div>
+
+                            {isExpanded ? (
+                              <div id={`job-details-${job._id}`} className="mt-4 border-t border-line pt-4">
+                                <JobMatchDisplay jobId={job._id} />
+                              </div>
+                            ) : null}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </section>
+            ) : null}
 
             {/* Roles */}
-            {(activeTab === 'all' || activeTab === 'roles') && filteredResults.roles?.length > 0 && (
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
-                  <Users className="w-6 h-6 text-primary" />
-                  Roles ({filteredResults.roles.length})
-                </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredResults.roles.map((role) => (
-                    <div
-                      key={role._id}
-                      className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-all group"
-                    >
-                      <h3 className="font-bold text-gray-900 dark:text-white mb-2 group-hover:text-primary transition">
-                        <button type="button" onClick={() => navigate(`/role/${role._id}`)} className="text-left">
-                          {role.title}
-                        </button>
-                      </h3>
-                      <p className="text-sm text-gray-600 dark:text-slate-400 mb-3">
-                        {roleContextLabel(role)}
-                      </p>
-                      <div className="flex flex-wrap gap-1">
-                        {(role.skills || []).slice(0, 3).map((skill) => (
-                          <span
-                            key={skill}
-                            className="text-xs bg-primary/10 text-primary px-2 py-1 rounded-full"
-                          >
-                            {skill}
-                          </span>
-                        ))}
-                        {(role.skills || []).length > 3 && (
-                          <span className="text-xs text-gray-500">
-                            +{role.skills.length - 3} more
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+            {showRoles && results.roles.length > 0 ? (
+              <section aria-labelledby="search-roles-heading">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-forest">Directions</p>
+                  <h2
+                    id="search-roles-heading"
+                    className="mt-1.5 font-display text-[1.7rem] font-semibold tracking-tight text-ink"
+                  >
+                    Roles <span className="text-base font-normal text-faint">({results.roles.length})</span>
+                  </h2>
                 </div>
-              </div>
-            )}
 
-            {/* No Results */}
-            {Object.values(filteredResults).every(arr => !Array.isArray(arr) || arr.length === 0) && !loading && (
-              <div className="text-center py-12">
-                <Search className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-                <h3 className="text-xl font-medium text-gray-900 dark:text-white mb-2">
-                  No results found
-                </h3>
-                <p className="text-gray-600 dark:text-slate-400">
-                  Try adjusting your search terms or browse our categories.
-                </p>
-              </div>
-            )}
+                <ul className="mt-4 divide-y divide-line border-y border-line">
+                  {results.roles.map((role) => (
+                    <li key={role._id} className="grid gap-4 py-5 sm:grid-cols-[1fr_auto] sm:items-start">
+                      <div className="min-w-0">
+                        <h3 className="font-display text-lg font-semibold leading-snug text-ink">
+                          <Link to={`/role/${role._id}`} className="transition-colors hover:text-forest">
+                            {role.title}
+                          </Link>
+                        </h3>
+                        <p className="mt-1 text-[11px] text-faint">{roleContextLabel(role)}</p>
+                        {role.description ? (
+                          <p className="mt-2 line-clamp-2 max-w-2xl text-pretty text-[13px] leading-relaxed text-muted">
+                            {role.description}
+                          </p>
+                        ) : null}
+                        {(role.skills || []).length > 0 ? (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            {role.skills.slice(0, 4).map((skill) => (
+                              <Badge key={skill} tone="neutral">
+                                {skill}
+                              </Badge>
+                            ))}
+                            {role.skills.length > 4 ? <Badge tone="neutral">+{role.skills.length - 4}</Badge> : null}
+                          </div>
+                        ) : null}
+                      </div>
+                      <Link
+                        to={`/role/${role._id}`}
+                        className="inline-flex items-center gap-1.5 self-start text-xs font-medium text-forest underline-offset-4 hover:underline"
+                      >
+                        Open roadmap <ArrowRight size={12} aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </div>
-        )}
-        {!loading && !query && (
-          <div className="text-center py-12">
-            <Search className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-xl font-medium text-gray-900 dark:text-white mb-2">
-              Start searching
-            </h3>
-            <p className="text-gray-600 dark:text-slate-400">
-              Search for courses, jobs, roles, and career paths to get started.
-            </p>
-          </div>
-        )}
+        ) : null}
+
+        {!loading &&
+        !error &&
+        canSearch &&
+        activeTab === 'all' &&
+        results.courses.length === 0 &&
+        results.jobs.length === 0 &&
+        results.roles.length === 0 &&
+        results.streams.length > 0 ? (
+          <p className="mt-6 text-sm text-muted">
+            Only branch names matched. Try a more specific skill, role or company.
+          </p>
+        ) : null}
       </div>
-    </div>
+    </PageTransition>
   );
 };
 

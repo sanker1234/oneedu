@@ -20,6 +20,7 @@ const {
     normalizeResume,
     parseStreamSelection
 } = require('../utils/dataContracts');
+const { sendError } = require('../utils/errorResponse');
 
 // Get all streams
 exports.getStreams = async (req, res) => {
@@ -37,8 +38,7 @@ exports.getStreams = async (req, res) => {
         }));
         res.status(200).json({ success: true, data: streamsWithSubDomains });
     } catch (err) {
-        console.error('Error in getStreams:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getStreams:' });
     }
 };
 
@@ -65,8 +65,7 @@ exports.updateProfile = async (req, res) => {
         }
         res.status(200).json({ success: true, data: user });
     } catch (err) {
-        console.error('Error in updateProfile:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in updateProfile:' });
     }
 };
 
@@ -84,8 +83,7 @@ exports.getCareerPath = async (req, res) => {
         
         res.status(200).json({ success: true, data: { _id: stream._id, name: stream.name, slug: stream.slug, subDomains } });
     } catch (err) {
-        console.error('Error in getCareerPath:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getCareerPath:' });
     }
 };
 
@@ -98,7 +96,7 @@ exports.getRoles = async (req, res) => {
         const roles = await Role.find({ subDomain: subDomainId, isActive: { $ne: false } }).populate('subDomain');
         res.status(200).json({ success: true, data: roles });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -159,7 +157,7 @@ exports.getRoleDetails = async (req, res) => {
             }
         });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -173,12 +171,14 @@ exports.updateSkillProgress = async (req, res) => {
         if (skillIndex > -1) {
             await User.updateOne(
                 { _id: req.user.id, "skillProgress.skill": skill },
-                { $set: { "skillProgress.$.level": level } }
+                { $set: { "skillProgress.$.level": level } },
+                { runValidators: true }
             );
         } else {
             await User.updateOne(
                 { _id: req.user.id },
-                { $push: { skillProgress: { skill, level } } }
+                { $push: { skillProgress: { skill, level } } },
+                { runValidators: true }
             );
         }
 
@@ -189,8 +189,7 @@ exports.updateSkillProgress = async (req, res) => {
             });
         res.status(200).json({ success: true, data: updatedUser.skillProgress });
     } catch (err) {
-        console.error('Error in updateSkillProgress:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in updateSkillProgress:' });
     }
 };
 
@@ -198,6 +197,12 @@ exports.updateSkillProgress = async (req, res) => {
 exports.trackCourseProgress = async (req, res) => {
     try {
         const { courseId, completionPercentage, isCompleted } = req.body;
+
+        const course = await Course.exists({ _id: courseId });
+        if (!course) {
+            return res.status(404).json({ success: false, message: 'Course not found' });
+        }
+
         const user = await User.findById(req.user.id);
 
         const courseIndex = user.courseProgress.findIndex(
@@ -239,8 +244,7 @@ exports.trackCourseProgress = async (req, res) => {
             });
         res.status(200).json({ success: true, data: updatedUser });
     } catch (err) {
-        console.error('Error in trackCourseProgress:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in trackCourseProgress:' });
     }
 };
 
@@ -255,7 +259,7 @@ exports.submitFeedback = async (req, res) => {
         });
         res.status(201).json({ success: true, data: feedback });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err);
     }
 };
 
@@ -320,8 +324,7 @@ exports.getCoursesBySubStream = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Error in getCoursesBySubStream:', err);
-        return res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getCoursesBySubStream:' });
     }
 };
 
@@ -405,8 +408,7 @@ exports.search = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Error in search:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in search:' });
     }
 };
 
@@ -448,8 +450,10 @@ exports.applyForJob = async (req, res) => {
             data: application
         });
     } catch (err) {
-        console.error('Error in applyForJob:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, {
+            duplicateMessage: 'You have already applied for this job',
+            logContext: 'Error in applyForJob:'
+        });
     }
 };
 
@@ -472,8 +476,7 @@ exports.getMyApplications = async (req, res) => {
             })
         });
     } catch (err) {
-        console.error('Error in getMyApplications:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getMyApplications:' });
     }
 };
 
@@ -510,8 +513,7 @@ exports.updateApplication = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Error in updateApplication:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in updateApplication:' });
     }
 };
 
@@ -527,8 +529,7 @@ exports.getResume = async (req, res) => {
             data: normalizeResume(user.resume)
         });
     } catch (err) {
-        console.error('Error in getResume:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getResume:' });
     }
 };
 
@@ -546,8 +547,7 @@ exports.saveResume = async (req, res) => {
             data: user.resume
         });
     } catch (err) {
-        console.error('Error in saveResume:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in saveResume:' });
     }
 };
 
@@ -578,8 +578,7 @@ exports.getJobMatchScore = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Error in getJobMatchScore:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getJobMatchScore:' });
     }
 };
 
@@ -603,8 +602,7 @@ exports.getJobRecommendations = async (req, res) => {
             data: recommendations.slice(0, 10) // Return top 10 recommendations
         });
     } catch (err) {
-        console.error('Error in getJobRecommendations:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getJobRecommendations:' });
     }
 };
 
@@ -682,7 +680,6 @@ exports.getCareerAnalytics = async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('Error in getCareerAnalytics:', err);
-        res.status(400).json({ success: false, message: err.message });
+        return sendError(res, err, { logContext: 'Error in getCareerAnalytics:' });
     }
 };

@@ -7,6 +7,7 @@ const Job = require('../models/Job');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const { escapeRegex, paginationOptions } = require('../utils/catalog');
 const { createMutationHandlers } = require('../utils/catalogMutationHandlers');
+const { safeLogError, sendError: sendControlledError } = require('../utils/errorResponse');
 
 const entityConfig = {
     stream: {
@@ -97,14 +98,11 @@ const entityConfig = {
 
 const createHttpError = (status, message) => Object.assign(new Error(message), { status });
 
-const sendError = (res, error) => {
-    if (error.code === 11000) {
-        return res.status(409).json({ success: false, message: 'A matching catalogue record already exists' });
-    }
-    const status = error.status || (error.name === 'ValidationError' || error.name === 'CastError' ? 400 : 500);
-    if (status === 500) console.error('Catalogue admin operation failed:', error.message);
-    return res.status(status).json({ success: false, message: status === 500 ? 'Catalogue operation failed' : error.message });
-};
+const sendError = (res, error) => sendControlledError(res, error, {
+    duplicateMessage: 'A matching catalogue record already exists',
+    serverMessage: 'Catalogue operation failed',
+    logContext: 'Catalogue admin operation failed:'
+});
 
 const logAdminChange = async (req, action, entityType, entity) => {
     try {
@@ -117,7 +115,7 @@ const logAdminChange = async (req, action, entityType, entity) => {
             changedFields: req.catalogChangedFields || []
         });
     } catch (error) {
-        console.error('Admin catalog audit logging failed:', error.message);
+        safeLogError('Admin catalog audit logging failed:', error);
     }
 };
 

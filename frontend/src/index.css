@@ -2,40 +2,239 @@
 @config "../tailwind.config.js";
 
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  color-scheme: light;
+  font-family: 'Inter', 'Avenir Next', Avenir, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  /* Surfaces: canvas → panel → raised → overlay */
+  --canvas: #f8f5ed;
+  --panel: #fffdf7;
+  --raised: #f2eee2;
+  --overlay: #fffefb;
+  --line: #e3dccb;
+  --line-soft: #ede7d9;
+
+  /* Content */
+  --ink: #172923;
+  --ivory: #172923; /* legacy alias */
+  --muted: #5b6a61;
+  --tertiary: #5f7065;
+
+  /* Brand & semantic */
+  --forest: #174c3c;
+  --primary: #174c3c;
+  --primary-hover: #103a2d;
+  --coral: #e97962;
+  --coral-text: #a94833;
+  --amber: #e9a83a;
+  --sage: #dce8d8;
+  --warning-text: #8a5a10;
+  --error-text: #b4472f;
+  --info-text: #2f6b7a;
+
+  /* Elevation */
+  --shadow-soft: 0 1px 2px rgba(23, 41, 35, 0.05), 0 12px 30px -24px rgba(23, 41, 35, 0.3);
+  --shadow-lift: 0 18px 40px -26px rgba(23, 41, 35, 0.4);
+  --shadow-overlay: 0 28px 64px -28px rgba(23, 41, 35, 0.45), 0 4px 12px -6px rgba(23, 41, 35, 0.12);
+
+  /* Motion (balanced) — keep in sync with tailwind.config.js */
+  --duration-micro: 150ms;
+  --duration-overlay: 220ms;
+  --duration-route: 320ms;
+  --duration-editorial: 600ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body,
+#root {
+  height: 100%;
 }
 
 body {
-  @apply bg-cream text-gray-900 transition-colors duration-300 ease-out;
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
-}
-
-.dark body {
-  @apply bg-slate-950 text-slate-100;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: 'Inter', 'Avenir Next', Avenir, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
 }
 
 #root {
   width: 100%;
 }
 
-/* Custom Scrollbar */
+::selection {
+  background-color: rgba(233, 121, 98, 0.24);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--panel) inset;
+  transition: background-color 9999s ease-out;
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d5cdba transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: 4px;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(135deg, #543310, #74512D);
-  border-radius: 4px;
-  transition: all 0.3s ease;
+  background: #d5cdba;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(135deg, #74512D, #AF8F6F);
+  background: #c3b9a3;
+  background-clip: padding-box;
+  border: 2px solid transparent;
+}
+
+.app-scroll {
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+}
+
+/* Restrained architectural grid used behind editorial sections */
+.grid-lines {
+  background-image:
+    linear-gradient(to right, rgba(23, 41, 35, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(23, 41, 35, 0.055) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, black 30%, transparent 100%);
+}
+
+.warm-haze {
+  background:
+    radial-gradient(52% 48% at 82% 6%, rgba(233, 168, 58, 0.16), transparent 70%),
+    radial-gradient(46% 46% at 8% 88%, rgba(23, 76, 60, 0.09), transparent 70%);
+}
+
+.hairline-top {
+  box-shadow: inset 0 1px 0 rgba(23, 41, 35, 0.07);
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.text-pretty {
+  text-wrap: pretty;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editorial serif tuning */
+.font-display {
+  font-optical-sizing: auto;
+  letter-spacing: -0.015em;
+}
+
+/* Skeleton shimmer */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(23, 41, 35, 0.07);
+}
+
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Subtle photographic treatment */
+.photo-warm {
+  filter: saturate(0.92) contrast(1.02);
+}
+
+/* Resume document preview stays on paper */
+.resume-paper {
+  background: #ffffff;
+  color: #1a1a1a;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-area {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    padding: 0 !important;
+  }
+
+  .resume-paper {
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
 }

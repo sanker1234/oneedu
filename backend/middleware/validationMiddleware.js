@@ -1,4 +1,5 @@
 const { validationResult } = require('express-validator');
+const { safeLogError } = require('../utils/errorResponse');
 
 // Middleware to validate request data using express-validator.
 // Accepts an array of validation chains (e.g. check('email').isEmail())
@@ -37,9 +38,10 @@ const validate = (validations = []) => {
             });
         } catch (err) {
             // Ensure the middleware never crashes
-            console.error('Validation middleware error:', err);
+            safeLogError('Validation middleware error:', err);
             return res.status(500).json({
                 success: false,
+                message: 'Internal server error',
                 errors: ['Internal validation error']
             });
         }

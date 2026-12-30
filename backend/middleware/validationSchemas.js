@@ -1,4 +1,4 @@
-const { check, body } = require('express-validator');
+const { check, body, query } = require('express-validator');
 
 // Shared helpers
 const isMongoId = (field) => check(field).optional().isMongoId().withMessage(`${field} must be a valid id`);
@@ -118,7 +118,13 @@ module.exports = {
     user: {
         skillProgress: [
             check('skill').trim().notEmpty().withMessage('Skill is required'),
-            check('level').trim().notEmpty().withMessage('Level is required')
+            check('level')
+                .trim()
+                .notEmpty()
+                .withMessage('Level is required')
+                .bail()
+                .isIn(['Beginner', 'Intermediate', 'Advanced'])
+                .withMessage('Level must be one of Beginner, Intermediate, or Advanced')
         ],
         courseProgress: [
             check('courseId').trim().notEmpty().withMessage('Course ID is required').isMongoId().withMessage('Invalid course id'),
@@ -144,7 +150,13 @@ module.exports = {
         applyJob: [
             check('jobId').trim().notEmpty().withMessage('Job ID is required').isMongoId().withMessage('Invalid job id'),
             check('notes').optional().isString().withMessage('Notes must be a string'),
-            check('resume').optional().isObject().withMessage('Resume must be an object'),
+            check('resume')
+                .optional()
+                .custom(value => typeof value === 'string')
+                .withMessage('Resume must be a valid URL')
+                .bail()
+                .isURL({ protocols: ['http', 'https'], require_protocol: true })
+                .withMessage('Resume must be a valid URL'),
             check('coverLetter').optional().isString().withMessage('Cover letter must be a string')
         ],
         updateApplication: [
@@ -170,6 +182,106 @@ module.exports = {
             check('title').trim().notEmpty().withMessage('Title is required'),
             check('message').trim().notEmpty().withMessage('Message is required'),
             check('type').trim().notEmpty().withMessage('Type is required')
+        ]
+    },
+
+    discovery: {
+        // Discovery source registration schemas (for admin source management)
+        discoverySourceRegister: [
+            body('sourceName')
+                .trim()
+                .notEmpty()
+                .withMessage('Source name is required')
+                .isLength({ max: 120 })
+                .withMessage('Source name must not exceed 120 characters'),
+            body('category')
+                .trim()
+                .notEmpty()
+                .withMessage('Category is required')
+                .isIn(['course', 'video', 'certification', 'job', 'learning_path', 'playlist'])
+                .withMessage('Category must be one of: course, video, certification, job, learning_path, playlist'),
+            body('sourceType')
+                .trim()
+                .notEmpty()
+                .withMessage('Source type is required')
+                .isIn(['api', 'rss', 'job_board', 'manual', 'youtube-data'])
+                .withMessage('Source type must be one of: api, rss, job_board, manual, youtube-data'),
+            body('refreshInterval')
+                .optional()
+                .isInt({ min: 1 })
+                .withMessage('Refresh interval must be at least 1 minute'),
+            body('limitPerSync')
+                .optional()
+                .isInt({ min: 1, max: 500 })
+                .withMessage('Limit per sync must be between 1 and 500'),
+            body('apiConfig')
+                .optional()
+                .isObject()
+                .withMessage('apiConfig must be an object')
+        ],
+
+        // Discovery source toggle schema
+        discoverySourceToggle: [
+            body('isEnabled')
+                .notEmpty()
+                .withMessage('isEnabled is required')
+                .isBoolean()
+                .withMessage('isEnabled must be a boolean')
+        ],
+
+        // Discovery record approve/reject schema
+        discoveryRecordApproveReject: [
+            body('approvalStatus')
+                .optional()
+                .isIn(['pending', 'approved', 'rejected'])
+                .withMessage('approvalStatus must be one of: pending, approved, rejected')
+        ],
+
+        // Admin discovered-job review listing filters
+        discoveryJobList: [
+            query('approvalStatus')
+                .optional()
+                .isIn(['pending', 'approved', 'rejected'])
+                .withMessage('approvalStatus must be one of: pending, approved, rejected'),
+            query('source')
+                .optional()
+                .isMongoId()
+                .withMessage('source must be a valid id'),
+            query('provider')
+                .optional()
+                .isString()
+                .trim()
+                .isLength({ max: 120 })
+                .withMessage('provider must not exceed 120 characters'),
+            query('q')
+                .optional()
+                .isString()
+                .trim()
+                .isLength({ max: 200 })
+                .withMessage('q must not exceed 200 characters'),
+            query('page')
+                .optional()
+                .isInt({ min: 1 })
+                .withMessage('page must be a positive integer'),
+            query('limit')
+                .optional()
+                .isInt({ min: 1, max: 100 })
+                .withMessage('limit must be between 1 and 100')
+        ],
+
+        discoveryJobReview: [
+            body()
+                .isObject()
+                .withMessage('Review payload must be an object')
+        ],
+
+        discoveryJobPublish: [
+            body('role')
+                .exists({ checkFalsy: true })
+                .withMessage('Role is required')
+                .bail()
+                .isMongoId()
+                .withMessage('role must be a valid id')
         ]
     }
 };

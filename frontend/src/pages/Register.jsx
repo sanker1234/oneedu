@@ -1,172 +1,280 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Check, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { User, Mail, Lock, AlertCircle, Loader2 } from 'lucide-react';
+import { Alert, Button, Field, Input } from '../components/ui';
+import AuthLayout from '../components/AuthLayout';
+import { cx, friendlyError } from '../lib/styles';
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const registerPoints = [
+  'Choose your branch and see the specializations inside it.',
+  'Follow role roadmaps with the skills and courses they expect.',
+  'Keep applications, progress and your resume in one workspace.',
+];
 
 const Register = () => {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const { register, user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!authLoading && user) {
-      navigate('/dashboard');
+    // Only redirect visitors who arrive already signed in. After registering,
+    // handleSubmit navigates with the one-time welcome state.
+    if (!authLoading && user && !submittingRef.current) {
+      navigate(user.role === 'admin' ? '/admin' : '/dashboard', { replace: true });
     }
   }, [user, authLoading, navigate]);
 
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const passwordChecks = {
+    length: formData.password.length >= 6,
+    uppercase: /[A-Z]/.test(formData.password),
+    matches: formData.confirmPassword.length > 0 && formData.password === formData.confirmPassword,
+  };
+
+  const validate = () => {
+    const nextErrors = {};
+    const trimmedName = formData.name.trim();
+    const trimmedEmail = formData.email.trim();
+
+    if (!trimmedName) nextErrors.name = 'Enter your full name.';
+    else if (trimmedName.length < 2) nextErrors.name = 'Name must be at least 2 characters.';
+
+    if (!trimmedEmail) nextErrors.email = 'Enter your email address.';
+    else if (!emailPattern.test(trimmedEmail)) nextErrors.email = 'Enter a valid email address.';
+
+    if (!formData.password) nextErrors.password = 'Create a password.';
+    else if (formData.password.length < 6) nextErrors.password = 'Use at least 6 characters.';
+    else if (!/[A-Z]/.test(formData.password)) nextErrors.password = 'Include at least one uppercase letter.';
+    else if (new TextEncoder().encode(formData.password).length > 72) nextErrors.password = 'Password is too long.';
+
+    if (!formData.confirmPassword) nextErrors.confirmPassword = 'Confirm your password.';
+    else if (formData.password !== formData.confirmPassword) nextErrors.confirmPassword = 'Passwords do not match.';
+
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError('');
+    if (!validate()) return;
 
-    if (formData.password !== formData.confirmPassword) {
-      return setError('Passwords do not match');
-    }
-
+    submittingRef.current = true;
     setLoading(true);
     try {
       await register({
-        name: formData.name,
-        email: formData.email,
-        password: formData.password
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
       });
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true, state: { welcome: true } });
     } catch (err) {
-      // Show backend error message when available (including validation errors)
-      const backendMessage =
-        err.response?.data?.message ||
-        (err.response?.data ? JSON.stringify(err.response.data) : null) ||
-        err.message;
-      console.error('Registration error:', err.response || err);
-      setError(backendMessage || 'Registration failed.');
+      submittingRef.current = false;
+      setError(friendlyError(err, 'Registration failed. Please try again.'));
     } finally {
       setLoading(false);
     }
   };
 
+  const criteria = [
+    { key: 'length', label: 'At least 6 characters', met: passwordChecks.length },
+    { key: 'uppercase', label: 'One uppercase letter', met: passwordChecks.uppercase },
+    { key: 'matches', label: 'Passwords match', met: passwordChecks.matches },
+  ];
+
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 my-10 pt-24 pb-24 relative overflow-hidden">
-      {/* Background Image with Overlay */}
-      <div className="absolute inset-0 opacity-20">
-        <img 
-          src="https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=1200&h=800&fit=crop"
-          alt="background"
-          className="w-full h-full object-cover"
-        />
-      </div>
-
-      {/* Animated Gradient Background */}
-      <div className="absolute top-0 left-0 w-96 h-96 bg-primary/30 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute bottom-0 right-0 w-96 h-96 bg-secondary/30 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
-
-      <div className="max-w-md w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm rounded-2xl shadow-2xl p-8 border border-gray-100 dark:border-slate-800 text-gray-900 dark:text-slate-100 relative z-10">
-        <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-gradient-to-br from-secondary to-primary rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <span className="text-2xl">✨</span>
-          </div>
-          <h2 className="text-3xl font-bold text-gray-900 dark:text-slate-100">Create Account</h2>
-          <p className="text-gray-600 dark:text-slate-300 mt-2">Join OneEdu to start your career journey</p>
-        </div>
-
-        {error && (
-          <div className="mb-6 bg-red-50 dark:bg-red-900/30 border-l-4 border-red-500 p-4 flex items-center gap-3 text-red-700 dark:text-red-200">
-            <AlertCircle size={20} />
-            <p className="text-sm">{error}</p>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-1">Full Name</label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input
-                name="name"
-                type="text"
-                required
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500"
-                placeholder="John Doe"
-                value={formData.name}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-1">Email Address</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input
-                name="email"
-                type="email"
-                required
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500"
-                placeholder="you@example.com"
-                value={formData.email}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-1">Password</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input
-                name="password"
-                type="password"
-                required
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500"
-                placeholder="••••••••"
-                value={formData.password}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-slate-200 mb-1">Confirm Password</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input
-                name="confirmPassword"
-                type="password"
-                required
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition bg-white dark:bg-slate-800 text-gray-900 dark:text-slate-100 placeholder-gray-400 dark:placeholder-slate-500"
-                placeholder="••••••••"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-primary hover:bg-secondary text-white font-bold py-3 rounded-lg transition shadow-lg flex justify-center items-center gap-2 mt-4"
-          >
-            {loading ? <Loader2 className="animate-spin" size={20} /> : 'Register Now'}
-          </button>
-        </form>
-
-        <p className="text-center mt-8 text-gray-600 dark:text-slate-300">
+    <AuthLayout
+      eyebrow="Get started"
+      title="Create your OneEdu account."
+      description="One account for your branch, learning plan, applications and resume. It takes less than a minute."
+      aside={{
+        image:
+          'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1200&q=80',
+        imageAlt: 'Students working together on a career plan',
+        caption: 'Start with a direction',
+        heading: 'A career plan is easier to follow when the next step is visible.',
+        points: registerPoints,
+      }}
+      footer={
+        <p className="text-sm text-muted">
           Already have an account?{' '}
-          <Link to="/login" className="text-primary font-bold hover:underline">
-            Sign In here
+          <Link to="/login" className="font-medium text-forest underline-offset-4 hover:underline">
+            Sign in
           </Link>
         </p>
-      </div>
-    </div>
+      }
+    >
+      {error ? (
+        <Alert tone="error" onDismiss={() => setError('')}>
+          {error}
+        </Alert>
+      ) : null}
+
+      <form onSubmit={handleSubmit} noValidate className={cx('space-y-5', error && 'mt-5')}>
+        <Field label="Full name" htmlFor="register-name" error={errors.name}>
+          <div className="relative">
+            <User
+              size={16}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+              aria-hidden="true"
+            />
+            <Input
+              id="register-name"
+              name="name"
+              type="text"
+              autoComplete="name"
+              placeholder="Your full name"
+              value={formData.name}
+              onChange={handleChange}
+              error={errors.name}
+              disabled={loading}
+              className="pl-10"
+              required
+            />
+          </div>
+        </Field>
+
+        <Field label="Email address" htmlFor="register-email" error={errors.email}>
+          <div className="relative">
+            <Mail
+              size={16}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+              aria-hidden="true"
+            />
+            <Input
+              id="register-email"
+              name="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={formData.email}
+              onChange={handleChange}
+              error={errors.email}
+              disabled={loading}
+              className="pl-10"
+              required
+            />
+          </div>
+        </Field>
+
+        <Field label="Password" htmlFor="register-password" error={errors.password}>
+          <div className="relative">
+            <Lock
+              size={16}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+              aria-hidden="true"
+            />
+            <Input
+              id="register-password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Create a password"
+              value={formData.password}
+              onChange={handleChange}
+              error={errors.password}
+              disabled={loading}
+              className="pl-10 pr-11"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-faint transition-colors hover:bg-ink/[0.05] hover:text-ink disabled:opacity-50"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              disabled={loading}
+            >
+              {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+            </button>
+          </div>
+        </Field>
+
+        <Field label="Confirm password" htmlFor="register-confirm" error={errors.confirmPassword}>
+          <div className="relative">
+            <Lock
+              size={16}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+              aria-hidden="true"
+            />
+            <Input
+              id="register-confirm"
+              name="confirmPassword"
+              type={showConfirm ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Re-enter your password"
+              value={formData.confirmPassword}
+              onChange={handleChange}
+              error={errors.confirmPassword}
+              disabled={loading}
+              className="pl-10 pr-11"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirm((visible) => !visible)}
+              className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-faint transition-colors hover:bg-ink/[0.05] hover:text-ink disabled:opacity-50"
+              aria-label={showConfirm ? 'Hide password confirmation' : 'Show password confirmation'}
+              aria-pressed={showConfirm}
+              disabled={loading}
+            >
+              {showConfirm ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+            </button>
+          </div>
+        </Field>
+
+        <ul className="grid gap-2 sm:grid-cols-3" aria-label="Password requirements">
+          {criteria.map((item) => (
+            <li
+              key={item.key}
+              className={cx(
+                'inline-flex items-center gap-1.5 text-[11px] leading-tight transition-colors',
+                item.met ? 'text-forest' : 'text-faint'
+              )}
+            >
+              <span
+                className={cx(
+                  'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                  item.met ? 'border-forest/30 bg-forest/[0.08]' : 'border-line bg-panel'
+                )}
+              >
+                <Check size={9} className={item.met ? 'opacity-100' : 'opacity-25'} aria-hidden="true" />
+              </span>
+              {item.label}
+            </li>
+          ))}
+        </ul>
+
+        <Button type="submit" size="lg" loading={loading} className="w-full" icon={ArrowRight}>
+          {loading ? 'Creating your account…' : 'Create account'}
+        </Button>
+      </form>
+
+      <p className="mt-5 text-xs leading-relaxed text-faint">
+        Your branch is chosen after registration, from the dashboard. No extra fields are required to create the
+        account.
+      </p>
+    </AuthLayout>
   );
 };
 

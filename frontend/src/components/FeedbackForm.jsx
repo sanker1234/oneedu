@@ -1,21 +1,33 @@
 import { useState } from 'react';
+import { CheckCircle2, Send, Star } from 'lucide-react';
 import API from '../api/axios';
-import { Star, Send, CheckCircle } from 'lucide-react';
+import { Alert, Button, Field, Textarea } from './ui';
+import { cx, friendlyError } from '../lib/styles';
 
 const FeedbackForm = () => {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+  const [fieldError, setFieldError] = useState('');
+  const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const trimmed = comment.trim();
+    if (!trimmed) {
+      setFieldError('Write a short comment before sending your feedback.');
+      setError('');
+      return;
+    }
+    setFieldError('');
+    setError('');
     setLoading(true);
     try {
-      await API.post('/user/feedback', { rating, comment });
+      await API.post('/user/feedback', { rating, comment: trimmed });
       setSubmitted(true);
-    } catch {
-      alert('Failed to submit feedback');
+    } catch (err) {
+      setError(friendlyError(err, 'Failed to submit feedback. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -23,63 +35,77 @@ const FeedbackForm = () => {
 
   if (submitted) {
     return (
-      <div className="bg-green-50 rounded-2xl p-8 text-center border border-green-100">
-        <div className="bg-green-100 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 text-green-600">
-          <CheckCircle size={32} />
-        </div>
-        <h3 className="text-xl font-bold text-green-900 mb-2">Thank You!</h3>
-        <p className="text-green-700">Your feedback helps us improve OneEdu for everyone.</p>
-      </div>
+      <section className="border-y border-line py-12 text-center">
+        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-forest/25 bg-forest/[0.06] text-forest">
+          <CheckCircle2 size={26} aria-hidden="true" />
+        </span>
+        <h3 className="mt-5 font-display text-2xl font-semibold tracking-tight text-ink">
+          Thank you for the feedback.
+        </h3>
+        <p className="mx-auto mt-2 max-w-md text-pretty text-sm leading-relaxed text-muted">
+          Your response has been recorded and helps improve OneEdu for everyone.
+        </p>
+      </section>
     );
   }
 
   return (
-    <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100">
-      <h3 className="text-2xl font-bold mb-6">Share Your Experience</h3>
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-3">How would you rate your experience?</label>
-          <div className="flex gap-2">
-            {[1, 2, 3, 4, 5].map((num) => (
-              <button
-                key={num}
-                type="button"
-                onClick={() => setRating(num)}
-                className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all ${
-                  rating >= num ? 'bg-amber-100 text-amber-500 scale-110' : 'bg-gray-50 text-gray-300 hover:bg-gray-100'
-                }`}
-              >
-                <Star size={24} fill={rating >= num ? 'currentColor' : 'none'} />
-              </button>
-            ))}
+    <section className="border-t border-line pt-8">
+      <h3 className="font-display text-2xl font-semibold tracking-tight text-ink">Share your experience</h3>
+      {error ? (
+        <Alert tone="error" className="mt-4" onDismiss={() => setError('')}>
+          {error}
+        </Alert>
+      ) : null}
+      <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-6">
+        <fieldset>
+          <legend className="text-sm font-medium text-ink">How would you rate your experience?</legend>
+          <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Rating from 1 to 5 stars">
+            {[1, 2, 3, 4, 5].map((value) => {
+              const active = rating >= value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setRating(value)}
+                  disabled={loading}
+                  aria-label={`${value} star${value === 1 ? '' : 's'}`}
+                  aria-pressed={rating === value}
+                  className={cx(
+                    'flex h-11 w-11 items-center justify-center rounded-md border transition-colors disabled:opacity-60',
+                    active
+                      ? 'border-brass/50 bg-brass/15 text-brass'
+                      : 'border-line bg-panel text-faint hover:border-brass/40 hover:text-brass'
+                  )}
+                >
+                  <Star size={20} fill={active ? 'currentColor' : 'none'} aria-hidden="true" />
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </fieldset>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">Detailed Feedback</label>
-          <textarea
-            required
+        <Field label="Detailed feedback" htmlFor="feedback-form-comment" error={fieldError}>
+          <Textarea
+            id="feedback-form-comment"
             rows={4}
-            className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition resize-none"
-            placeholder="Tell us what you like or how we can improve..."
             value={comment}
-            onChange={(e) => setComment(e.target.value)}
+            onChange={(event) => {
+              setComment(event.target.value);
+              if (fieldError) setFieldError('');
+            }}
+            placeholder="Tell us what you like or how we can improve…"
+            error={fieldError}
+            disabled={loading}
+            required
           />
-        </div>
+        </Field>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full bg-gray-900 hover:bg-black text-white font-bold py-4 rounded-xl transition shadow-lg flex justify-center items-center gap-2"
-        >
-          {loading ? 'Submitting...' : (
-            <>
-              Send Feedback <Send size={18} />
-            </>
-          )}
-        </button>
+        <Button type="submit" loading={loading} icon={Send} className="w-full sm:w-auto">
+          {loading ? 'Sending…' : 'Send feedback'}
+        </Button>
       </form>
-    </div>
+    </section>
   );
 };
 

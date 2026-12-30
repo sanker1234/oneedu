@@ -10,7 +10,9 @@ class UserService {
         // Check if user exists
         const existingUser = await User.findOne({ email: normalizedEmail });
         if (existingUser) {
-            throw new Error('User already exists');
+            const error = new Error('User already exists');
+            error.statusCode = 400;
+            throw error;
         }
 
         return User.create({

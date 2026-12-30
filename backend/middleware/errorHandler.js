@@ -1,18 +1,10 @@
 // Centralized error handler middleware
 // Should be placed after all routes in index.js
 
+const { sendError } = require('../utils/errorResponse');
+
 const errorHandler = (err, req, res, next) => {
-    // Default status
-    const statusCode = err.statusCode || 500;
-
-    // Log the error (can be enhanced for production)
-    console.error(err);
-
-    res.status(statusCode).json({
-        success: false,
-        message: err.message || 'Server Error',
-        errors: err.errors || undefined
-    });
+    return sendError(res, err, { logContext: 'Unhandled request error:' });
 };
 
 module.exports = errorHandler;

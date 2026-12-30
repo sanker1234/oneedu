@@ -1,366 +1,782 @@
-import { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
-import API from '../api/axios';
-import { 
-  User as UserIcon, Mail, Lock, Camera, 
-  Save, Loader2, CheckCircle2, BookOpen, 
-  TrendingUp, Settings, LogOut 
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  GraduationCap,
+  Lock,
+  LogOut,
+  Mail,
+  Plus,
+  Save,
+  Settings,
+  Target,
+  User as UserIcon,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import API from '../api/axios';
+import PageTransition from '../components/PageTransition';
+import {
+  Alert,
+  Avatar,
+  Badge,
+  Button,
+  EmptyState,
+  Field,
+  Input,
+  ProgressBar,
+  Select,
+  Skeleton,
+} from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { getStreamId } from '../context/userNormalization';
+import { cx, friendlyError } from '../lib/styles';
+
+const levelPercent = { Beginner: 34, Intermediate: 67, Advanced: 100 };
+const levelTone = { Beginner: 'info', Intermediate: 'warning', Advanced: 'success' };
+const levels = ['Beginner', 'Intermediate', 'Advanced'];
+
+const PasswordInput = ({ id, label, value, onChange, show, onToggle, autoComplete, error, hint }) => (
+  <Field label={label} htmlFor={id} error={error} hint={hint}>
+    <div className="relative">
+      <Lock size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true" />
+      <Input
+        id={id}
+        type={show ? 'text' : 'password'}
+        value={value}
+        onChange={onChange}
+        autoComplete={autoComplete}
+        error={error}
+        className="pl-10 pr-11"
+        required
+      />
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={show ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+        aria-pressed={show}
+        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-faint transition-colors hover:bg-ink/[0.05] hover:text-ink"
+      >
+        {show ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+      </button>
+    </div>
+  </Field>
+);
 
 const Profile = () => {
   const { user, updateUser, logout } = useAuth();
   const navigate = useNavigate();
-  const [profileData, setProfileData] = useState({
-    name: user?.name || '',
-    avatar: user?.avatar || '',
-  });
-  const [passwordData, setPasswordData] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
-  const [message, setMessage] = useState({ type: '', text: '' });
-  const [activeTab, setActiveTab] = useState('profile'); // 'profile', 'courses', 'security'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const allowedTabs = user?.role === 'admin' ? ['profile', 'security'] : ['profile', 'progress', 'security'];
+  const activeTab = allowedTabs.includes(requestedTab) ? requestedTab : 'profile';
 
-  useEffect(() => {
-    const fetchUserDetails = async () => {
-      try {
-        const { data } = await API.get('/auth/me');
-        updateUser(data.data);
-      } catch (err) {
-        console.error('Failed to fetch user details:', err);
-      }
-    };
-    fetchUserDetails();
+  const [refreshing, setRefreshing] = useState(true);
+  const [refreshError, setRefreshError] = useState('');
+  const [streams, setStreams] = useState([]);
+  const [streamsLoading, setStreamsLoading] = useState(true);
+  const [streamsError, setStreamsError] = useState('');
+
+  const [profileData, setProfileData] = useState({ name: user?.name || '', avatar: user?.avatar || '' });
+  const [profileErrors, setProfileErrors] = useState({});
+  const [profileMessage, setProfileMessage] = useState(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  const [branchValue, setBranchValue] = useState(getStreamId(user?.stream) || '');
+  const [branchSaving, setBranchSaving] = useState(false);
+  const [branchMessage, setBranchMessage] = useState(null);
+
+  const [passwordData, setPasswordData] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passwordErrors, setPasswordErrors] = useState({});
+  const [passwordMessage, setPasswordMessage] = useState(null);
+  const [showPasswords, setShowPasswords] = useState({ current: false, next: false, confirm: false });
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  const [skillSaving, setSkillSaving] = useState(null);
+  const [skillMessage, setSkillMessage] = useState(null);
+  const [newSkill, setNewSkill] = useState({ skill: '', level: 'Beginner' });
+  const [newSkillError, setNewSkillError] = useState('');
+
+  const selectedStreamId = getStreamId(user?.stream);
+
+  const fetchUserDetails = useCallback(async () => {
+    setRefreshing(true);
+    setRefreshError('');
+    try {
+      const { data } = await API.get('/auth/me');
+      if (data?.data) updateUser(data.data);
+    } catch (err) {
+      setRefreshError(friendlyError(err, 'Could not refresh your profile details.'));
+    } finally {
+      setRefreshing(false);
+    }
   }, [updateUser]);
 
-  useEffect(() => {
-    if (user) {
-      setProfileData({
-        name: user.name,
-        avatar: user.avatar || '',
-      });
+  const fetchStreams = useCallback(async () => {
+    setStreamsLoading(true);
+    setStreamsError('');
+    try {
+      const { data } = await API.get('/user/streams');
+      setStreams(data?.data || []);
+    } catch (err) {
+      setStreamsError(friendlyError(err, 'Could not load branches.'));
+    } finally {
+      setStreamsLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    void fetchUserDetails();
+    void fetchStreams();
+  }, [fetchUserDetails, fetchStreams]);
+
+  useEffect(() => {
+    if (!user) return;
+    setProfileData({ name: user.name || '', avatar: user.avatar || '' });
+    setBranchValue(getStreamId(user.stream) || '');
   }, [user]);
 
-  const handleProfileUpdate = async (e) => {
-    e.preventDefault();
+  const handleProfileUpdate = async (event) => {
+    event.preventDefault();
+    const nextErrors = {};
+    const trimmedName = profileData.name.trim();
+    if (!trimmedName) nextErrors.name = 'Enter your display name.';
+    else if (trimmedName.length < 2) nextErrors.name = 'Name must be at least 2 characters.';
+    const avatarValue = profileData.avatar.trim();
+    if (avatarValue && !/^https?:\/\//i.test(avatarValue)) {
+      nextErrors.avatar = 'Enter an image URL starting with http:// or https://, or clear it to use initials.';
+    }
+    setProfileErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
     setIsUpdating(true);
-    setMessage({ type: '', text: '' });
+    setProfileMessage(null);
     try {
-      const { data } = await API.put('/auth/updatedetails', profileData);
-      updateUser({ ...user, ...data.data });
-      setMessage({ type: 'success', text: 'Profile updated successfully!' });
+      const { data } = await API.put('/auth/updatedetails', {
+        name: trimmedName,
+        avatar: avatarValue,
+      });
+      // Merge only the edited fields: the endpoint returns raw course ids in
+      // courseProgress, which would replace the populated courses in context.
+      updateUser({ ...user, name: data?.data?.name ?? trimmedName, avatar: data?.data?.avatar ?? avatarValue });
+      setProfileMessage({ type: 'success', text: 'Profile updated successfully.' });
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Update failed' });
+      setProfileMessage({ type: 'error', text: friendlyError(err, 'Update failed. Please try again.') });
     } finally {
       setIsUpdating(false);
     }
   };
 
-  const handlePasswordUpdate = async (e) => {
-    e.preventDefault();
-    if (passwordData.newPassword !== passwordData.confirmPassword) {
-      setMessage({ type: 'error', text: 'Passwords do not match' });
-      return;
-    }
-    setIsUpdatingPassword(true);
-    setMessage({ type: '', text: '' });
+  const handleBranchSave = async () => {
+    setBranchSaving(true);
+    setBranchMessage(null);
     try {
-      await API.put('/auth/updatepassword', {
+      const { data } = await API.put('/user/profile', { stream: branchValue || null });
+      updateUser({ ...user, stream: getStreamId(data?.data?.stream) });
+      setBranchMessage({ type: 'success', text: 'Branch updated.' });
+    } catch (err) {
+      setBranchMessage({ type: 'error', text: friendlyError(err, 'Could not update your branch.') });
+    } finally {
+      setBranchSaving(false);
+    }
+  };
+
+  const handlePasswordUpdate = async (event) => {
+    event.preventDefault();
+    const nextErrors = {};
+    if (!passwordData.currentPassword) nextErrors.currentPassword = 'Enter your current password.';
+    if (!passwordData.newPassword) nextErrors.newPassword = 'Enter a new password.';
+    else if (passwordData.newPassword.length < 6 || passwordData.newPassword.length > 72) {
+      nextErrors.newPassword = 'Use between 6 and 72 characters.';
+    } else if (new TextEncoder().encode(passwordData.newPassword).length > 72) {
+      nextErrors.newPassword = 'Password cannot exceed 72 bytes.';
+    } else if (!/[A-Z]/.test(passwordData.newPassword)) {
+      nextErrors.newPassword = 'Include at least one uppercase letter.';
+    }
+    if (!passwordData.confirmPassword) nextErrors.confirmPassword = 'Confirm your new password.';
+    else if (passwordData.newPassword !== passwordData.confirmPassword) {
+      nextErrors.confirmPassword = 'Passwords do not match.';
+    }
+    setPasswordErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setIsUpdatingPassword(true);
+    setPasswordMessage(null);
+    try {
+      const { data } = await API.put('/auth/updatepassword', {
         currentPassword: passwordData.currentPassword,
-        newPassword: passwordData.newPassword
+        newPassword: passwordData.newPassword,
       });
-      setMessage({ type: 'success', text: 'Password updated successfully!' });
+      if (data?.token) localStorage.setItem('token', data.token);
+      setPasswordMessage({ type: 'success', text: 'Password updated successfully.' });
       setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err) {
-      setMessage({ type: 'error', text: err.response?.data?.message || 'Password update failed' });
+      setPasswordMessage({ type: 'error', text: friendlyError(err, 'Password update failed.') });
     } finally {
       setIsUpdatingPassword(false);
     }
   };
 
-  const avatarOptions = [
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=Felix`,
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka`,
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=Max`,
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=Harley`,
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=Buster`,
+  const saveSkillLevel = async (skill, level) => {
+    setSkillSaving(skill);
+    setSkillMessage(null);
+    try {
+      const { data } = await API.post('/user/skill-progress', { skill, level });
+      updateUser({ ...user, skillProgress: data?.data || [] });
+      setSkillMessage({ type: 'success', text: `Updated ${skill} to ${level}.` });
+    } catch (err) {
+      setSkillMessage({ type: 'error', text: friendlyError(err, `Could not update ${skill}.`) });
+    } finally {
+      setSkillSaving(null);
+    }
+  };
+
+  const addSkill = async (event) => {
+    event.preventDefault();
+    const skill = newSkill.skill.trim();
+    if (!skill) {
+      setNewSkillError('Enter a skill name.');
+      return;
+    }
+    if ((user.skillProgress || []).some((item) => item.skill.toLowerCase() === skill.toLowerCase())) {
+      setNewSkillError('That skill is already in your list.');
+      return;
+    }
+    setNewSkillError('');
+    setSkillSaving(skill);
+    setSkillMessage(null);
+    try {
+      const { data } = await API.post('/user/skill-progress', { skill, level: newSkill.level });
+      updateUser({ ...user, skillProgress: data?.data || [] });
+      setNewSkill({ skill: '', level: 'Beginner' });
+      setSkillMessage({ type: 'success', text: `${skill} added to your profile.` });
+    } catch (err) {
+      setSkillMessage({ type: 'error', text: friendlyError(err, `Could not add ${skill}.`) });
+    } finally {
+      setSkillSaving(null);
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/');
+  };
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-10">
+        <Skeleton className="h-48 rounded-xl" />
+      </div>
+    );
+  }
+
+  const tabs = [
+    { id: 'profile', label: 'Profile', icon: UserIcon },
+    ...(user.role !== 'admin' ? [{ id: 'progress', label: 'Learning progress', icon: BookOpen }] : []),
+    { id: 'security', label: 'Security', icon: Settings },
   ];
 
-  if (!user) return <div className="p-10 text-center">Loading profile...</div>;
+  const avatarPreview = /^https?:\/\//i.test(profileData.avatar.trim()) ? profileData.avatar.trim() : '';
+  const currentStream = streams.find((stream) => stream._id === selectedStreamId);
+  const skillProgress = user.skillProgress || [];
+  const courseProgress = user.courseProgress || [];
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-10 pt-24 pb-32">
-      {/* Header with Background Image */}
-      <div className="relative h-64 rounded-3xl overflow-hidden mb-8 shadow-2xl">
-        <img 
-          src="https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=1200&h=400&fit=crop"
-          alt="Profile header"
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-primary/40 to-secondary/40"></div>
-        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-white dark:from-slate-900 to-transparent"></div>
-      </div>
+    <PageTransition>
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <header className="max-w-2xl">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-forest">Account</p>
+          <h1 className="mt-3 font-display text-[2.2rem] font-semibold leading-[1.05] tracking-tight text-ink sm:text-[2.7rem]">
+            Your profile.
+          </h1>
+          <p className="mt-3 text-pretty text-sm leading-relaxed text-muted sm:text-base">
+            Manage your personal details, branch, skills and account security. Changes save to the same account used
+            across your applications.
+          </p>
+        </header>
 
-      <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-xl overflow-hidden border border-gray-100 dark:border-slate-800 flex flex-col md:flex-row min-h-[600px] -mt-20 relative z-10">
-        
-        {/* Sidebar */}
-        <div className="w-full md:w-80 bg-gray-50/50 border-r border-gray-100 p-8">
-          <div className="text-center mb-8">
-            <div className="relative inline-block group">
-              <img 
-                src={user.avatar || avatarOptions[0]} 
-                alt="Avatar" 
-                className="w-32 h-32 rounded-full border-4 border-white shadow-lg mx-auto object-cover"
-              />
-              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition duration-300">
-                <div className="bg-black/50 rounded-full p-2 text-white">
-                  <Camera size={20} />
+        {refreshError ? (
+          <Alert tone="warning" onDismiss={() => setRefreshError('')} className="mt-6">
+            {refreshError}{' '}
+            <button type="button" onClick={() => void fetchUserDetails()} className="font-medium underline underline-offset-4">
+              Try again
+            </button>
+          </Alert>
+        ) : null}
+
+        <div className="mt-8 grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]">
+          {/* Sidebar */}
+          <aside>
+            <div className="border-b border-line pb-5">
+              <div className="flex items-center gap-4">
+                <Avatar name={user.name} src={user.avatar} size="lg" />
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-xl font-semibold leading-tight text-ink">{user.name}</h2>
+                  <p className="mt-1 truncate text-xs text-muted">{user.email}</p>
+                  <Badge tone={user.role === 'admin' ? 'accent' : 'info'} className="mt-2 capitalize">
+                    {user.role}
+                  </Badge>
                 </div>
               </div>
-            </div>
-            <h2 className="mt-4 text-2xl font-bold text-gray-900">{user.name}</h2>
-            <p className="text-gray-500 text-sm">{user.email}</p>
-            <span className="inline-block mt-2 px-3 py-1 bg-primary/10 text-primary text-xs font-bold rounded-full uppercase tracking-wider">
-              {user.role}
-            </span>
-          </div>
-
-          <nav className="space-y-2">
-            <button 
-              onClick={() => setActiveTab('profile')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold transition-all ${activeTab === 'profile' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
-            >
-              <UserIcon size={20} /> Edit Profile
-            </button>
-            {user.role !== 'admin' && (
-              <button 
-                onClick={() => setActiveTab('courses')}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold transition-all ${activeTab === 'courses' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
-              >
-                <BookOpen size={20} /> My Progress
-              </button>
-            )}
-            <button 
-              onClick={() => setActiveTab('security')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold transition-all ${activeTab === 'security' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-100'}`}
-            >
-              <Settings size={20} /> Security
-            </button>
-            <div className="pt-4 border-t border-gray-200 mt-4">
-              <button 
-                onClick={() => { logout(); navigate('/'); }}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-red-600 hover:bg-red-50 transition-all"
-              >
-                <LogOut size={20} /> Log Out
-              </button>
-            </div>
-          </nav>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 p-8 md:p-12">
-          {message.text && (
-            <div className={`mb-8 p-4 rounded-xl flex items-center gap-3 ${message.type === 'success' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-              {message.type === 'success' ? <CheckCircle2 size={20} /> : <TrendingUp size={20} className="rotate-45" />}
-              <p className="text-sm font-bold">{message.text}</p>
-            </div>
-          )}
-
-          {activeTab === 'profile' && (
-            <div className="max-w-2xl">
-              <h3 className="text-2xl font-bold mb-6">Profile Settings</h3>
-              <form onSubmit={handleProfileUpdate} className="space-y-6">
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">Display Name</label>
-                  <div className="relative">
-                    <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                    <input
-                      type="text"
-                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary outline-none transition"
-                      value={profileData.name}
-                      onChange={(e) => setProfileData({...profileData, name: e.target.value})}
-                      required
-                    />
-                  </div>
+              <dl className="mt-5 space-y-2.5 text-[13px]">
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="text-faint">Branch</dt>
+                  <dd className="max-w-[9rem] text-right text-ink/85">
+                    {currentStream?.name || (selectedStreamId ? 'Selected branch' : 'Not selected')}
+                  </dd>
                 </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">Email Address (Read-only)</label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                    <input
-                      type="email"
-                      className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl bg-gray-50 text-gray-500 outline-none cursor-not-allowed"
-                      value={user.email}
-                      readOnly
-                    />
-                  </div>
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="text-faint">Skills</dt>
+                  <dd className="text-right text-ink/85">{skillProgress.length}</dd>
                 </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-4">Choose Avatar</label>
-                  <div className="flex flex-wrap gap-4">
-                    {avatarOptions.map((url, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setProfileData({...profileData, avatar: url})}
-                        className={`p-1 rounded-full border-2 transition ${profileData.avatar === url ? 'border-primary scale-110' : 'border-transparent hover:border-gray-300'}`}
-                      >
-                        <img src={url} alt={`Avatar option ${idx}`} className="w-14 h-14 rounded-full" />
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="text-faint">Courses</dt>
+                  <dd className="text-right text-ink/85">{courseProgress.length}</dd>
                 </div>
+              </dl>
+              {refreshing ? <Skeleton className="mt-4 h-2 w-full" /> : null}
+            </div>
 
+            <nav aria-label="Profile sections" className="mt-4 flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5">
+              {tabs.map(({ id, label, icon: Icon }) => (
                 <button
-                  type="submit"
-                  disabled={isUpdating}
-                  className="bg-primary hover:bg-secondary text-white font-bold px-8 py-3 rounded-xl transition shadow-lg flex items-center gap-2 disabled:opacity-50"
+                  key={id}
+                  type="button"
+                  onClick={() => setSearchParams(id === 'profile' ? {} : { tab: id }, { replace: true })}
+                  aria-current={activeTab === id ? 'page' : undefined}
+                  className={cx(
+                    'inline-flex shrink-0 items-center gap-2.5 rounded-md border-l-2 px-3 py-2.5 text-left text-[13px] font-medium transition-colors lg:w-full',
+                    activeTab === id
+                      ? 'border-forest bg-forest/[0.05] text-forest'
+                      : 'border-transparent text-muted hover:bg-ink/[0.03] hover:text-ink'
+                  )}
                 >
-                  {isUpdating ? <Loader2 className="animate-spin" size={20} /> : <><Save size={20} /> Update Profile</>}
+                  <Icon size={15} aria-hidden="true" />
+                  {label}
                 </button>
-              </form>
-            </div>
-          )}
+              ))}
+            </nav>
 
-          {activeTab === 'courses' && (
-            <div>
-              <h3 className="text-2xl font-bold mb-6">Learning Journey</h3>
-              <div className="grid grid-cols-1 gap-6">
-                {user.courseProgress && user.courseProgress.length > 0 ? (
-                  user.courseProgress.map((item, idx) => (
-                    <div key={idx} className="bg-gray-50 rounded-2xl p-6 border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-6 hover:shadow-md transition">
-                      <div className="flex-1">
-                        <h4 className="font-bold text-lg text-gray-900 mb-1">{item.course?.title || 'Unknown Course'}</h4>
-                        <p className="text-sm text-gray-500 mb-4">{item.course?.provider || 'External'}</p>
-                        
-                        <div className="flex items-center gap-4">
-                          <div className="flex-1 bg-white rounded-full h-3 border border-gray-200 overflow-hidden">
-                            <div 
-                              className={`h-full transition-all duration-500 ${item.isCompleted ? 'bg-green-500' : 'bg-primary'}`}
-                              style={{ width: `${item.completionPercentage}%` }}
-                            ></div>
-                          </div>
-                          <span className={`text-sm font-bold ${item.isCompleted ? 'text-green-600' : 'text-primary'}`}>
-                            {item.completionPercentage}%
-                          </span>
+            <Button variant="danger" size="sm" icon={LogOut} onClick={handleLogout} className="mt-5 w-full lg:w-auto">
+              Log out
+            </Button>
+          </aside>
+
+          {/* Content */}
+          <div className="min-w-0 space-y-10">
+            {activeTab === 'profile' ? (
+              <>
+                <section className="border-t border-line pt-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl tracking-tight text-ink">Personal details</h2>
+                      <p className="mt-1 text-sm text-muted">Update how your name and avatar appear across OneEdu.</p>
+                    </div>
+                    <Avatar name={profileData.name || user.name} src={avatarPreview} size="md" />
+                  </div>
+
+                  {profileMessage ? (
+                    <Alert
+                      tone={profileMessage.type}
+                      className="mt-5"
+                      onDismiss={() => setProfileMessage(null)}
+                    >
+                      {profileMessage.text}
+                    </Alert>
+                  ) : null}
+
+                  <form onSubmit={handleProfileUpdate} noValidate className="mt-5 space-y-5">
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <Field label="Display name" htmlFor="profile-name" error={profileErrors.name}>
+                        <div className="relative">
+                          <UserIcon size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true" />
+                          <Input
+                            id="profile-name"
+                            type="text"
+                            value={profileData.name}
+                            onChange={(event) => {
+                              setProfileData((prev) => ({ ...prev, name: event.target.value }));
+                              if (profileErrors.name) setProfileErrors((prev) => ({ ...prev, name: '' }));
+                            }}
+                            error={profileErrors.name}
+                            autoComplete="name"
+                            className="pl-10"
+                            required
+                          />
                         </div>
-                      </div>
+                      </Field>
 
-                      <div className="flex items-center gap-3">
-                        {item.isCompleted ? (
-                           <span className="px-4 py-2 bg-green-100 text-green-700 text-sm font-bold rounded-lg flex items-center gap-2">
-                             <CheckCircle2 size={16} /> Completed
-                           </span>
-                        ) : (
-                          <button 
-                            onClick={() => {
-                              const targetId = item.course?.role || item.course?._id;
-                              navigate(`/role/${targetId}`);
-                            }} 
-                            className="px-4 py-2 border border-primary text-primary text-sm font-bold rounded-lg hover:bg-primary hover:text-white transition"
-                          >
-                            Continue Learning
-                          </button>
-                        )}
-                        <a 
-                          href={item.course?.link} 
-                          target="_blank" 
-                          rel="noreferrer"
-                          className="p-2 bg-white text-gray-400 hover:text-primary rounded-lg border border-gray-200 transition"
+                      <Field label="Email address" htmlFor="profile-email" hint="Email cannot be changed here.">
+                        <div className="relative">
+                          <Mail size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true" />
+                          <Input
+                            id="profile-email"
+                            type="email"
+                            value={user.email}
+                            readOnly
+                            className="cursor-not-allowed pl-10 text-muted"
+                          />
+                        </div>
+                      </Field>
+                    </div>
+
+                    <Field
+                      label="Avatar image URL"
+                      htmlFor="profile-avatar"
+                      optional
+                      error={profileErrors.avatar}
+                      hint="Leave blank to use your initials. Any square image URL works; DiceBear placeholder avatars are ignored."
+                    >
+                      <Input
+                        id="profile-avatar"
+                        type="url"
+                        inputMode="url"
+                        placeholder="https://example.com/avatar.jpg"
+                        value={profileData.avatar}
+                        onChange={(event) => {
+                          setProfileData((prev) => ({ ...prev, avatar: event.target.value }));
+                          if (profileErrors.avatar) setProfileErrors((prev) => ({ ...prev, avatar: '' }));
+                        }}
+                        error={profileErrors.avatar}
+                      />
+                    </Field>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button type="submit" loading={isUpdating} icon={Save}>
+                        {isUpdating ? 'Saving…' : 'Save profile'}
+                      </Button>
+                      {profileData.avatar ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setProfileData((prev) => ({ ...prev, avatar: '' }))}
                         >
-                          <TrendingUp size={20} />
-                        </a>
-                      </div>
+                          Use initials instead
+                        </Button>
+                      ) : null}
                     </div>
-                  ))
-                ) : (
-                  <div className="text-center py-20 bg-gray-50 rounded-3xl border-2 border-dashed border-gray-200">
-                     <BookOpen size={48} className="mx-auto text-gray-300 mb-4" />
-                     <p className="text-gray-500 font-bold">You haven't started any courses yet.</p>
-                     <button 
-                       onClick={() => navigate('/dashboard')}
-                       className="mt-4 text-primary font-bold hover:underline"
-                     >
-                       Explore Career Paths
-                     </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+                  </form>
+                </section>
 
-          {activeTab === 'security' && (
-            <div className="max-w-2xl">
-              <h3 className="text-2xl font-bold mb-6">Security Settings</h3>
-              <form onSubmit={handlePasswordUpdate} className="space-y-6">
-                <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-2">Current Password</label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                    <input
-                      type="password"
-                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary outline-none transition"
-                      placeholder="••••••••"
-                      value={passwordData.currentPassword}
-                      onChange={(e) => setPasswordData({...passwordData, currentPassword: e.target.value})}
-                      required
+                <section className="border-t border-line pt-8">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-forest">
+                      <GraduationCap size={18} aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h2 className="font-display text-xl tracking-tight text-ink">Career branch</h2>
+                      <p className="mt-1 text-sm leading-relaxed text-muted">
+                        Your branch shapes the specializations and recommended paths on your dashboard.
+                      </p>
+                    </div>
+                  </div>
+
+                  {branchMessage ? (
+                    <Alert tone={branchMessage.type} className="mt-5" onDismiss={() => setBranchMessage(null)}>
+                      {branchMessage.text}
+                    </Alert>
+                  ) : null}
+
+                  {streamsError ? (
+                    <Alert tone="warning" className="mt-5">
+                      {streamsError}{' '}
+                      <button type="button" onClick={() => void fetchStreams()} className="font-medium underline underline-offset-4">
+                        Try again
+                      </button>
+                    </Alert>
+                  ) : null}
+
+                  <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <Field label="Selected branch" htmlFor="profile-branch" className="flex-1">
+                      <Select
+                        id="profile-branch"
+                        value={branchValue}
+                        onChange={(event) => setBranchValue(event.target.value)}
+                        disabled={streamsLoading}
+                      >
+                        <option value="">{streamsLoading ? 'Loading branches…' : 'No branch selected'}</option>
+                        {streams.map((stream) => (
+                          <option key={stream._id} value={stream._id}>
+                            {stream.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={branchSaving}
+                      disabled={streamsLoading || branchValue === (selectedStreamId || '')}
+                      onClick={() => void handleBranchSave()}
+                    >
+                      Save branch
+                    </Button>
+                  </div>
+                  {streamsLoading ? <Skeleton className="mt-4 h-3 w-48" /> : null}
+                </section>
+              </>
+            ) : null}
+
+            {activeTab === 'progress' ? (
+              <>
+                <section className="border-t border-line pt-8">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl tracking-tight text-ink">Skills</h2>
+                      <p className="mt-1 text-sm text-muted">Keep your skill levels current so job match scores stay accurate.</p>
+                    </div>
+                    <Badge tone="neutral">{skillProgress.length} tracked</Badge>
+                  </div>
+
+                  {skillMessage ? (
+                    <Alert tone={skillMessage.type} className="mt-5" onDismiss={() => setSkillMessage(null)}>
+                      {skillMessage.text}
+                    </Alert>
+                  ) : null}
+
+                  {skillProgress.length === 0 ? (
+                    <EmptyState
+                      icon={Target}
+                      title="No skills tracked yet"
+                      description="Add a skill below, or open a role roadmap to track the skills it requires."
+                      className="mt-5 border-0 bg-transparent py-8"
                     />
-                  </div>
-                </div>
+                  ) : (
+                    <ul className="mt-5 divide-y divide-line/70">
+                      {skillProgress.map((item) => (
+                        <li key={item._id || item.skill} className="flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="text-sm font-medium text-ink">{item.skill}</span>
+                              <Badge tone={levelTone[item.level] || 'neutral'}>{item.level}</Badge>
+                            </div>
+                            <ProgressBar
+                              value={levelPercent[item.level] || 0}
+                              tone={item.level === 'Advanced' ? 'success' : item.level === 'Intermediate' ? 'warning' : 'info'}
+                              className="mt-2.5 max-w-sm"
+                              label={`${item.skill} level`}
+                            />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label htmlFor={`skill-level-${item._id || item.skill}`} className="text-xs text-faint">
+                              Level
+                            </label>
+                            <Select
+                              id={`skill-level-${item._id || item.skill}`}
+                              value={item.level}
+                              onChange={(event) => void saveSkillLevel(item.skill, event.target.value)}
+                              disabled={skillSaving === item.skill}
+                              className="h-9 w-36 py-1.5 text-xs"
+                            >
+                              {levels.map((level) => (
+                                <option key={level} value={level}>
+                                  {level}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">New Password</label>
-                    <div className="relative">
-                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                      <input
-                        type="password"
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary outline-none transition"
-                        placeholder="••••••••"
-                        value={passwordData.newPassword}
-                        onChange={(e) => setPasswordData({...passwordData, newPassword: e.target.value})}
-                        required
-                        minLength={5}
-                      />
+                  <form onSubmit={addSkill} className="mt-5 rounded-lg border border-dashed border-line bg-raised/50 p-4">
+                    <p className="text-sm font-medium text-ink">Add a skill</p>
+                    <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-start">
+                      <div className="flex-1">
+                        <label htmlFor="new-skill" className="sr-only">
+                          Skill name
+                        </label>
+                        <Input
+                          id="new-skill"
+                          value={newSkill.skill}
+                          onChange={(event) => {
+                            setNewSkill((prev) => ({ ...prev, skill: event.target.value }));
+                            if (newSkillError) setNewSkillError('');
+                          }}
+                          placeholder="e.g. React, Data analysis, Public speaking"
+                          error={newSkillError}
+                          disabled={Boolean(skillSaving)}
+                        />
+                        {newSkillError ? (
+                          <p role="alert" className="mt-1.5 text-xs text-clay">
+                            {newSkillError}
+                          </p>
+                        ) : null}
+                      </div>
+                      <label htmlFor="new-skill-level" className="sr-only">
+                        Skill level
+                      </label>
+                      <Select
+                        id="new-skill-level"
+                        value={newSkill.level}
+                        onChange={(event) => setNewSkill((prev) => ({ ...prev, level: event.target.value }))}
+                        disabled={Boolean(skillSaving)}
+                        className="sm:w-40"
+                      >
+                        {levels.map((level) => (
+                          <option key={level} value={level}>
+                            {level}
+                          </option>
+                        ))}
+                      </Select>
+                      <Button type="submit" variant="secondary" icon={Plus} loading={skillSaving === newSkill.skill.trim() && Boolean(newSkill.skill.trim())}>
+                        Add skill
+                      </Button>
                     </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">Confirm New Password</label>
-                    <div className="relative">
-                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                      <input
-                        type="password"
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary outline-none transition"
-                        placeholder="••••••••"
-                        value={passwordData.confirmPassword}
-                        onChange={(e) => setPasswordData({...passwordData, confirmPassword: e.target.value})}
-                        required
-                        minLength={5}
-                      />
-                    </div>
-                  </div>
-                </div>
+                  </form>
+                </section>
 
-                <button
-                  type="submit"
-                  disabled={isUpdatingPassword}
-                  className="bg-gray-900 hover:bg-black text-white font-bold px-8 py-3 rounded-xl transition shadow-lg flex items-center gap-2 disabled:opacity-50"
-                >
-                  {isUpdatingPassword ? <Loader2 className="animate-spin" size={20} /> : <><Lock size={20} /> Update Password</>}
-                </button>
-              </form>
-            </div>
-          )}
+                <section className="border-t border-line pt-8">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-xl tracking-tight text-ink">Course progress</h2>
+                      <p className="mt-1 text-sm text-muted">Courses you have started, with completion tracked from role roadmaps.</p>
+                    </div>
+                    <Badge tone="neutral">{courseProgress.length} started</Badge>
+                  </div>
+
+                  {courseProgress.length === 0 ? (
+                    <EmptyState
+                      icon={BookOpen}
+                      title="No courses started yet"
+                      description="Open a specialization or role roadmap to find courses and mark your progress."
+                      className="mt-5 border-0 bg-transparent py-8"
+                      action={
+                        <Button as={Link} to="/dashboard" variant="secondary" size="sm" icon={ArrowRight} className="flex-row-reverse">
+                          Explore career paths
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <ul className="mt-5 space-y-4">
+                      {courseProgress.map((item, index) => {
+                        const course = typeof item.course === 'object' ? item.course : null;
+                        const title = course?.title || 'Course';
+                        const roleId = typeof course?.role === 'object' ? course.role?._id : course?.role;
+                        const percentage = Math.round(Number(item.completionPercentage) || 0);
+                        return (
+                          <li key={item._id || `${title}-${index}`} className="rounded-lg border border-line bg-panel p-4 shadow-soft">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-medium text-ink">{title}</h3>
+                                <p className="mt-1 text-xs text-faint">
+                                  {course?.provider || 'External provider'}
+                                  {course?.duration ? ` · ${course.duration}` : ''}
+                                  {item.isCompleted ? ' · Completed' : ''}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                <span className={cx('tabular text-sm font-medium', item.isCompleted ? 'text-forest' : 'text-ink')}>
+                                  {percentage}%
+                                </span>
+                                {item.isCompleted ? (
+                                  <Badge tone="success" icon={CheckCircle2}>
+                                    Completed
+                                  </Badge>
+                                ) : null}
+                                {roleId ? (
+                                  <Button as={Link} to={`/role/${roleId}`} variant="secondary" size="sm">
+                                    {item.isCompleted ? 'Review roadmap' : 'Continue learning'}
+                                  </Button>
+                                ) : null}
+                                {course?.link ? (
+                                  <a
+                                    href={course.link}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    aria-label={`Open ${title} course`}
+                                    title="Open course"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-raised text-muted transition-colors hover:border-forest/30 hover:text-ink"
+                                  >
+                                    <ExternalLink size={14} aria-hidden="true" />
+                                  </a>
+                                ) : null}
+                              </div>
+                            </div>
+                            <ProgressBar
+                              value={percentage}
+                              tone={item.isCompleted ? 'success' : 'accent'}
+                              className="mt-3.5"
+                              label={`${title} progress`}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              </>
+            ) : null}
+
+            {activeTab === 'security' ? (
+              <section className="border-t border-line pt-8">
+                <h2 className="font-display text-xl tracking-tight text-ink">Change password</h2>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  Use at least 6 characters and include one uppercase letter. You will stay signed in after the change.
+                </p>
+
+                {passwordMessage ? (
+                  <Alert tone={passwordMessage.type} className="mt-5" onDismiss={() => setPasswordMessage(null)}>
+                    {passwordMessage.text}
+                  </Alert>
+                ) : null}
+
+                <form onSubmit={handlePasswordUpdate} noValidate className="mt-5 max-w-xl space-y-5">
+                  <PasswordInput
+                    id="current-password"
+                    label="Current password"
+                    value={passwordData.currentPassword}
+                    onChange={(event) => {
+                      setPasswordData((prev) => ({ ...prev, currentPassword: event.target.value }));
+                      if (passwordErrors.currentPassword) setPasswordErrors((prev) => ({ ...prev, currentPassword: '' }));
+                    }}
+                    show={showPasswords.current}
+                    onToggle={() => setShowPasswords((prev) => ({ ...prev, current: !prev.current }))}
+                    autoComplete="current-password"
+                    error={passwordErrors.currentPassword}
+                  />
+                  <PasswordInput
+                    id="new-password"
+                    label="New password"
+                    value={passwordData.newPassword}
+                    onChange={(event) => {
+                      setPasswordData((prev) => ({ ...prev, newPassword: event.target.value }));
+                      if (passwordErrors.newPassword) setPasswordErrors((prev) => ({ ...prev, newPassword: '' }));
+                    }}
+                    show={showPasswords.next}
+                    onToggle={() => setShowPasswords((prev) => ({ ...prev, next: !prev.next }))}
+                    autoComplete="new-password"
+                    error={passwordErrors.newPassword}
+                    hint={passwordErrors.newPassword ? undefined : '6–72 characters with at least one uppercase letter.'}
+                  />
+                  <PasswordInput
+                    id="confirm-password"
+                    label="Confirm new password"
+                    value={passwordData.confirmPassword}
+                    onChange={(event) => {
+                      setPasswordData((prev) => ({ ...prev, confirmPassword: event.target.value }));
+                      if (passwordErrors.confirmPassword) setPasswordErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                    }}
+                    show={showPasswords.confirm}
+                    onToggle={() => setShowPasswords((prev) => ({ ...prev, confirm: !prev.confirm }))}
+                    autoComplete="new-password"
+                    error={passwordErrors.confirmPassword}
+                  />
+                  <Button type="submit" loading={isUpdatingPassword} icon={Lock}>
+                    {isUpdatingPassword ? 'Updating…' : 'Update password'}
+                  </Button>
+                </form>
+              </section>
+            ) : null}
+          </div>
         </div>
       </div>
-    </div>
+    </PageTransition>
   );
 };
 

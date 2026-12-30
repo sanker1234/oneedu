@@ -11,10 +11,15 @@ class NotificationService {
 
     // Get user's notifications
     async getUserNotifications(userId, limit = 20, offset = 0) {
+        const safeLimit = Number.isInteger(limit) && limit > 0
+            ? Math.min(limit, 100)
+            : 20;
+        const safeOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+
         return await Notification.find({ user: userId })
             .sort({ createdAt: -1 })
-            .limit(limit)
-            .skip(offset)
+            .limit(safeLimit)
+            .skip(safeOffset)
             .populate('relatedJob', 'title company')
             .populate('relatedCourse', 'title');
     }

@@ -1,175 +1,174 @@
-import { useState, useEffect, useCallback } from 'react';
-import axios from '../api/axios';
-import { Target, CheckCircle, XCircle, TrendingUp } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, RefreshCw, Target, TrendingUp, XCircle } from 'lucide-react';
+import API from '../api/axios';
+import { Alert, Badge, Button, ProgressBar, Skeleton } from './ui';
+import { friendlyError } from '../lib/styles';
 
 const JobMatchDisplay = ({ jobId }) => {
-    const [matchData, setMatchData] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+  const [matchData, setMatchData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-    const fetchMatchScore = useCallback(async () => {
-        try {
-            setLoading(true);
-            const response = await axios.get(`/user/jobs/match/${jobId}`);
-            setMatchData(response.data.data.match);
-        } catch (err) {
-            setError('Failed to calculate match score');
-            console.error('Match score error:', err);
-        } finally {
-            setLoading(false);
-        }
-    }, [jobId]);
-
-    useEffect(() => {
-        if (jobId) {
-            void fetchMatchScore();
-        }
-    }, [jobId, fetchMatchScore]);
-
-    if (loading) {
-        return (
-            <div className="bg-white dark:bg-slate-800 rounded-lg p-4 border border-gray-200 dark:border-slate-600">
-                <div className="animate-pulse">
-                    <div className="h-4 bg-gray-200 dark:bg-slate-600 rounded w-3/4 mb-2"></div>
-                    <div className="h-8 bg-gray-200 dark:bg-slate-600 rounded w-1/2"></div>
-                </div>
-            </div>
-        );
+  const fetchMatchScore = useCallback(async () => {
+    if (!jobId) return;
+    setLoading(true);
+    setError('');
+    try {
+      const response = await API.get(`/user/jobs/match/${jobId}`);
+      setMatchData(response.data?.data?.match || null);
+    } catch (err) {
+      setError(friendlyError(err, 'Failed to calculate the match score for this job.'));
+      setMatchData(null);
+    } finally {
+      setLoading(false);
     }
+  }, [jobId]);
 
-    if (error || !matchData) {
-        return (
-            <div className="bg-white dark:bg-slate-800 rounded-lg p-4 border border-gray-200 dark:border-slate-600">
-                <p className="text-red-600 dark:text-red-400">{error || 'No match data available'}</p>
-            </div>
-        );
-    }
+  useEffect(() => {
+    void fetchMatchScore();
+  }, [fetchMatchScore]);
 
-    const {
-        score,
-        matchingSkills = [],
-        missingSkills = [],
-        totalRequirements = 0,
-        matchedCount = 0,
-        isScorable = score !== null && score !== undefined
-    } = matchData;
-
-    if (!isScorable) {
-        return (
-            <div className="bg-white dark:bg-slate-800 rounded-lg p-4 border border-gray-200 dark:border-slate-600">
-                <p className="text-gray-600 dark:text-gray-300">A match score is unavailable because this job has no recorded skill requirements.</p>
-            </div>
-        );
-    }
-
-    const getScoreColor = (score) => {
-        if (score >= 80) return 'text-green-600';
-        if (score >= 60) return 'text-yellow-600';
-        return 'text-red-600';
-    };
-
-    const getScoreBg = (score) => {
-        if (score >= 80) return 'bg-green-100 dark:bg-green-900/20';
-        if (score >= 60) return 'bg-yellow-100 dark:bg-yellow-900/20';
-        return 'bg-red-100 dark:bg-red-900/20';
-    };
-
-    const getScoreBarColor = (score) => {
-        if (score >= 80) return 'bg-green-500';
-        if (score >= 60) return 'bg-yellow-500';
-        return 'bg-red-500';
-    };
-
+  if (loading) {
     return (
-        <div className="bg-white dark:bg-slate-800 rounded-lg p-6 border border-gray-200 dark:border-slate-600">
-            <div className="flex items-center gap-3 mb-4">
-                <Target className="text-primary" size={24} />
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                    Job Match Analysis
-                </h3>
-            </div>
-
-            {/* Match Score */}
-            <div className={`rounded-lg p-4 mb-6 ${getScoreBg(score)}`}>
-                <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Match Score
-                    </span>
-                    <span className={`text-2xl font-bold ${getScoreColor(score)}`}>
-                        {score}%
-                    </span>
-                </div>
-                <div className="w-full bg-gray-200 dark:bg-slate-600 rounded-full h-2">
-                    <div
-                        className={`h-2 rounded-full transition-all duration-500 ${getScoreBarColor(score)}`}
-                        style={{ width: `${score}%` }}
-                    ></div>
-                </div>
-                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                    {matchedCount} of {totalRequirements} requirements matched
-                </p>
-            </div>
-
-            {/* Matching Skills */}
-            {matchingSkills.length > 0 && (
-                <div className="mb-6">
-                    <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-2">
-                        <CheckCircle className="text-green-500" size={16} />
-                        Matching Skills ({matchingSkills.length})
-                    </h4>
-                    <div className="flex flex-wrap gap-2">
-                        {matchingSkills.map((skill) => (
-                            <span
-                                key={skill}
-                                className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 dark:bg-green-900/20 text-green-800 dark:text-green-300 text-sm rounded-full"
-                            >
-                                <CheckCircle size={12} />
-                                {skill}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            {/* Missing Skills */}
-            {missingSkills.length > 0 && (
-                <div className="mb-6">
-                    <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-2">
-                        <XCircle className="text-red-500" size={16} />
-                        Missing Skills ({missingSkills.length})
-                    </h4>
-                    <div className="flex flex-wrap gap-2">
-                        {missingSkills.map((skill) => (
-                            <span
-                                key={skill}
-                                className="inline-flex items-center gap-1 px-3 py-1 bg-red-100 dark:bg-red-900/20 text-red-800 dark:text-red-300 text-sm rounded-full"
-                            >
-                                <XCircle size={12} />
-                                {skill}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            {/* Recommendations */}
-            {score < 80 && (
-                <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-                    <div className="flex items-start gap-3">
-                        <TrendingUp className="text-blue-500 mt-0.5" size={16} />
-                        <div>
-                            <h5 className="text-sm font-medium text-blue-800 dark:text-blue-300 mb-1">
-                                Improve Your Match
-                            </h5>
-                            <p className="text-xs text-blue-700 dark:text-blue-400">
-                                Consider learning the missing skills to increase your match score for this position.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+      <div className="space-y-4" aria-label="Calculating job match">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-24 rounded-lg" />
+        <Skeleton className="h-16 rounded-lg" />
+      </div>
     );
+  }
+
+  if (error) {
+    return (
+      <Alert tone="error">
+        {error}{' '}
+        <button
+          type="button"
+          onClick={() => void fetchMatchScore()}
+          className="inline-flex items-center gap-1 font-medium underline underline-offset-4 hover:text-ink"
+        >
+          <RefreshCw size={12} aria-hidden="true" /> Try again
+        </button>
+      </Alert>
+    );
+  }
+
+  if (!matchData) {
+    return <p className="text-sm text-muted">No match data is available for this job.</p>;
+  }
+
+  const {
+    score,
+    matchingSkills = [],
+    missingSkills = [],
+    totalRequirements = 0,
+    matchedCount = 0,
+    isScorable = score !== null && score !== undefined,
+  } = matchData;
+
+  if (!isScorable) {
+    return (
+      <div className="rounded-lg border border-line/80 bg-panel p-4 text-sm leading-relaxed text-muted">
+        A match score is unavailable because this job has no recorded skill requirements. Add skills to your profile to
+        make matching more useful across other roles.
+      </div>
+    );
+  }
+
+  const tone = score >= 80 ? 'success' : score >= 60 ? 'warning' : 'danger';
+  const scoreText = score >= 80 ? 'Strong match' : score >= 60 ? 'Partial match' : 'Needs development';
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-2.5">
+        <Target size={17} className="text-forest" aria-hidden="true" />
+        <h3 className="font-display text-lg font-semibold tracking-tight text-ink">Job match analysis</h3>
+      </div>
+
+      <div className="rounded-lg border border-line bg-panel p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted">Match score</p>
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-2.5">
+              <span className="tabular font-display text-[2rem] font-semibold leading-none tracking-tight text-ink">{score}%</span>
+              <Badge tone={tone}>{scoreText}</Badge>
+            </div>
+          </div>
+          <p className="text-xs text-faint">
+            {matchedCount} of {totalRequirements} requirement{totalRequirements === 1 ? '' : 's'} matched
+          </p>
+        </div>
+        <ProgressBar
+          value={score}
+          tone={tone === 'danger' ? 'accent' : tone}
+          className="mt-4 h-2"
+          label="Job match score"
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {matchingSkills.length > 0 ? (
+          <div>
+            <h4 className="flex items-center gap-2 text-sm font-medium text-ink">
+              <CheckCircle2 size={15} className="text-forest" aria-hidden="true" />
+              Matching skills <span className="text-faint">({matchingSkills.length})</span>
+            </h4>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {matchingSkills.map((skill) => (
+                <Badge key={skill} tone="success" icon={CheckCircle2}>
+                  {skill}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {missingSkills.length > 0 ? (
+          <div>
+            <h4 className="flex items-center gap-2 text-sm font-medium text-ink">
+              <XCircle size={15} className="text-clay" aria-hidden="true" />
+              Missing skills <span className="text-faint">({missingSkills.length})</span>
+            </h4>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {missingSkills.map((skill) => (
+                <Badge key={skill} tone="danger" icon={XCircle}>
+                  {skill}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {matchingSkills.length === 0 && missingSkills.length === 0 ? (
+        <p className="text-sm text-muted">
+          No matching skills are listed yet. Record skills on your profile to improve your match signal.
+        </p>
+      ) : null}
+
+      {score < 80 ? (
+        <div className="flex items-start gap-3 rounded-lg border border-dust/25 bg-dust/[0.06] p-4">
+          <TrendingUp size={16} className="mt-0.5 shrink-0 text-dust" aria-hidden="true" />
+          <div>
+            <h5 className="text-sm font-medium text-ink">Improve your match</h5>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Add the missing skills to your profile as you learn them, and the match score for this role will update.
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="mt-2 -ml-3"
+              onClick={() => void fetchMatchScore()}
+              icon={RefreshCw}
+            >
+              Recalculate
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 };
 
 export default JobMatchDisplay;
